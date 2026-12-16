@@ -4,6 +4,7 @@
 #include "PowerSchedule.h"
 #if defined(ARDUINO_FEATHER_ESP32)
 #include "Huzzah32.h"
+#include "HuzzahBattery.h"
 SET_LOOP_TASK_STACK_SIZE(16384);  // discovery buffer plus TLS call stack
 #elif defined(ARDUINO_UNOWIFIR4)
 #include "UnoR4.h"
@@ -277,6 +278,14 @@ void setup() {
   if (power::sleepCpu) processor.begin();
   processor.sleepFor(2000);
   beginBoard();
+#if defined(ARDUINO_FEATHER_ESP32) && HA_EINK_USE_INT1
+  if (tapWake::begin()) {
+    movement.useInterrupt(tapWake::asserted);
+    Serial.println("Movement INT1 enabled on A1 (GPIO 25)");
+  } else {
+    Serial.println("Movement INT1 unavailable. Falling back to polling.");
+  }
+#endif
   Serial.print("Check-in seconds=");
   Serial.println(power::updateSeconds);
   Serial.println(power::windowed ? "Windowed Wi-Fi" : "Continuous Wi-Fi");
@@ -393,8 +402,13 @@ bool serviceDiagnostics() {
   float temperature;
   if (!readMcuTemperature(temperature)) temperature = NAN;
   char payload[Diagnostics::stateSize];
+#if defined(ARDUINO_FEATHER_ESP32)
+  const float batteryVoltage = readBatteryVoltage();
+#else
+  const float batteryVoltage = NAN;
+#endif
   const size_t size = diagnostics.state(payload, temperature, WiFi.RSSI(), freeMemory(),
-                                        climate.celsius, climate.humidity);
+                                        climate.celsius, climate.humidity, batteryVoltage);
   // endMessage() polls for PUBACK and can dispatch a newer snapshot.
   // Keep telemetry outside that callback and never retain live readings.
   if (!publish(diagnostics.stateTopic, payload, size, false)) {
@@ -506,13 +520,14 @@ void loop() {
     Serial.println("Processor sleep unavailable. Using active delays.");
     warned = true;
   }
+  const bool wasActive = movement.active();
   serviceMovement();
   const uint32_t now = millis();
   // Give an in-progress knock group time to finish before starting a
   // blocking operation. Bound this deferral even on a vibrating frame.
-  static uint32_t quietAt = 0;
-  if (!movement.active()) quietAt = now;
-  const bool hold = movement.active() && now - quietAt < 1600;
+  static uint32_t groupStart = 0;
+  if (!wasActive && movement.active()) groupStart = now;
+  const bool hold = movement.active() && now - groupStart < 1600;
   const bool manualDue = !diagnostics.fault && dashboardState.manualPending() &&
                          dashboardState.due(now);
   currentTime();  // expire the sync even during long network outages
@@ -524,12 +539,23 @@ void loop() {
   servicePanel(!hold && panelAllowed);
 
   const uint32_t end = millis();
-  uint32_t wait = power::earlier(movement.remainingMs(end), 1000);  // serial replay
+  uint32_t wait = movement.remainingMs(end);
+#if defined(ARDUINO_FEATHER_ESP32)
+  // The LED timer coalesces during sleep. Keep its one-second cue visible.
+  if (feedback.active()) wait = power::earlier(wait, 40);
+  if (!power::sleepCpu || !power::windowed) wait = power::earlier(wait, 1000);
+#else
+  wait = power::earlier(wait, 1000);  // serial replay
+#endif
   if (!hold) {
     wait = power::earlier(wait, schedule.waitMs(end));
     wait = power::earlier(wait, power::remaining(end, lastThermo, power::thermoMs));
     if (!diagnostics.fault && panelAllowed)
       wait = power::earlier(wait, dashboardState.nextEventMs(end));
   }
+#if defined(ARDUINO_FEATHER_ESP32)
+  processor.sleepFor(wait, movement.waitingForInterrupt());
+#else
   processor.sleepFor(wait);
+#endif
 }

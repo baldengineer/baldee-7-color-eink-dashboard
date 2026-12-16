@@ -23,12 +23,13 @@ The existing MQTT device **eInk Dashboard** has ten enabled entities. A search f
 
 ## 2. Verify discovery and decide what to display
 
-Find **eInk Dashboard HUZZAH32** under **Settings → Devices & services → MQTT → Devices**. Confirm the model is **Adafruit HUZZAH32 ESP32 Feather** and the Uno remains a separate device. Expect seven sensors and two binary sensors. Use the actual entity IDs assigned by Home Assistant. Match them by the `eink-<mac>_<key>` unique IDs from [Diagnostics.h](../firmware/HAeInk/Diagnostics.h).
+Find **eInk Dashboard HUZZAH32** under **Settings → Devices & services → MQTT → Devices**. Confirm the model is **Adafruit HUZZAH32 ESP32 Feather** and the Uno remains a separate device. Expect **eight sensors and two binary sensors** on the Feather. Use the actual entity IDs assigned by Home Assistant. Match them by the `eink-<mac>_<key>` unique IDs from [Diagnostics.h](../firmware/HAeInk/Diagnostics.h).
 
 | Existing Uno entity | Feather key | Action |
 | --- | --- | --- |
 | `sensor.eink_dashboard_frame_temperature` | `ambient_c` | Compare local °C with Thermo attached |
 | `sensor.eink_dashboard_frame_humidity` | `humidity` | Compare local relative humidity |
+| — | `battery_v` | Feather only. Check **Battery voltage** in volts against a meter across BAT and GND during check-in |
 | `sensor.eink_dashboard_wi_fi_signal` | `rssi` | Check reception in the intended location |
 | `sensor.eink_dashboard_uptime` | `uptime_s` | Should increase across light sleep |
 | `sensor.eink_dashboard_free_memory` | `free_bytes` | Label as Free heap. Establish a new baseline before setting thresholds |
@@ -38,11 +39,14 @@ Find **eInk Dashboard HUZZAH32** under **Settings → Devices & services → MQT
 | `binary_sensor.eink_dashboard_display_fault` | `fault` | Confirm OFF after a healthy refresh |
 | `sensor.eink_dashboard_mcu_temperature` | — | Uno only. The original ESP32 build omits die temperature |
 
+For an upgrade from the nine-entity Feather build, verify the next retained discovery message adds `eink-<mac>_battery_v` to the same device. Expect `device_class: voltage`, `unit_of_measurement: V`, `state_class: measurement` and `entity_category: diagnostic`. The existing diagnostics topic carries the reading. No additional broker topic is needed. The [onboard divider](../HUZZAH32.md#battery-voltage) measures VBAT at check-in. Ignore USB-only readings with no battery attached because the input can float. The sensor provides neither charge percentage nor charging status.
+
 Absent Thermo readings and initial refresh metrics can be unknown. The first snapshot can draw after the first network session ends. Allow another session for the new refresh information to arrive.
 
 ## 3. Check reporting and deployment timing
 
 - Confirm the two clients can connect without evicting each other. A retained duplicate should leave the panel asleep. Verify a later quarter-hour publication produces a new frame.
+- Test a tap between network windows. Movement's INT1 wakes the Feather locally from light sleep. Check that uptime continues across the wake and that the next scheduled diagnostics message reflects any completed redraw. Thermo still samples every minute. Neither tap wake nor local sampling requires a Home Assistant automation.
 - Intentional disconnect leaves retained availability online. With the Feather powered off, check that its [sensors](https://www.home-assistant.io/integrations/sensor.mqtt/) and [binary sensors](https://www.home-assistant.io/integrations/binary_sensor.mqtt/) expire after three missed intervals and recover on reconnect. The Uno should remain independent. Expiry tracks loss of diagnostics, while Data stale tracks the age of the shared snapshot.
 - After bench testing, set only the Feather's check-in period to 900 seconds if desired. Confirm discovery updates `expire_after` from 180 to 2700 seconds. Keep the publisher at 15 minutes. After a Home Assistant restart the next check-in restores live readings.
 
@@ -50,4 +54,6 @@ Absent Thermo readings and initial refresh metrics can be unknown. The first sna
 
 Keep both sets of measurements separate when both boards run. For a permanent switch, recheck consumers, note the original references, and change only the intended cards, alerts or helpers to the verified Feather IDs. Review UI groups, Min/Max options and external tools separately. Reopen each changed consumer and verify its readings. Preserve any deliberate Uno references.
 
-To roll back, restore any changed references and power down the Feather. Return the panel to the Uno after the rest interval. Leave both discovery records in place during evaluation. There is no snapshot automation change to undo.
+To roll back to the Uno, restore the saved references, remove any Feather-only battery references added during evaluation and power down the Feather. Return the panel to the Uno after the [rest interval](../HUZZAH32.md#wire-with-power-disconnected). Check that the Uno's diagnostics and intended cards update again. Leave both discovery records in place during evaluation. There is no snapshot automation change to undo.
+
+If only the extra INT1 wire is impractical, the [Qwiic-only build](../HUZZAH32.md#build-a-private-copy) keeps the same ten Feather entities. Returning to the earlier nine-entity firmware instead removes battery reporting. Restore any consumers of `battery_v` to their previous configuration first, then verify the older firmware republishes discovery under the same MAC.

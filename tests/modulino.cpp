@@ -309,9 +309,41 @@ void sensorSamples() {
   }
 }
 
+void interruptGestures() {
+  testBus.present = true;
+  for (int taps : {2, 3}) {
+    Movement sensor;
+    sensor.useInterrupt([] { return (testBus.registers[0x1c] & 0x20) != 0; });
+    const uint32_t start = UINT32_MAX - 5000;
+    assert(sensor.poll(start) == Gesture::None);
+    assert(sensor.waitingForInterrupt() && sensor.remainingMs(start) == 60000);
+    assert(sensor.remainingMs(start + 20000) == 40000);
+    const uint32_t first = start + 52000;
+    for (int ms = 0; ms <= (taps - 1) * 250 + 460; ms += 10) {
+      if (ms % 250 == 0 && ms / 250 < taps) testBus.knock();
+      assert(sensor.remainingMs(first + ms) == 0);
+      const Gesture result = sensor.poll(first + ms);
+      if (ms == (taps - 1) * 250 + 460) {
+        assert(result == (taps == 2 ? Gesture::Double : Gesture::Triple));
+        assert(sensor.waitingForInterrupt() && sensor.remainingMs(first + ms) == 60000);
+      } else {
+        assert(result == Gesture::None && sensor.active());
+        assert(sensor.remainingMs(first + ms) == 10);
+      }
+    }
+  }
+
+  Movement stuck;
+  stuck.useInterrupt([] { return true; });
+  stuck.poll(0);
+  stuck.poll(1);
+  assert(!stuck.waitingForInterrupt() && stuck.remainingMs(1) == 40);
+}
+
 int main() {
   gestures();
   movementPolling();
+  interruptGestures();
   refreshAndView();
   bootRecovery();
   sampleChanges();

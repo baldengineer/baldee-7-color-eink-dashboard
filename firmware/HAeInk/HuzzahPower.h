@@ -3,6 +3,7 @@
 #ifdef ARDUINO
 #include <WiFi.h>
 #include <esp_sleep.h>
+#include <driver/gpio.h>
 #endif
 
 namespace radio {
@@ -23,6 +24,17 @@ inline bool powerDown() {
 }
 }  // namespace radio
 
+namespace tapWake {
+constexpr auto pin = GPIO_NUM_25;  // A1 on the original HUZZAH32
+inline bool begin() {
+  pinMode(pin, INPUT_PULLDOWN);
+  // The IMU holds INT1 high until TAP_SRC is read. Level wake covers a
+  // tap between sampling the pin in loop() and actually entering sleep.
+  return gpio_wakeup_enable(pin, GPIO_INTR_HIGH_LEVEL) == ESP_OK;
+}
+inline bool asserted() { return digitalRead(pin) == HIGH; }
+}  // namespace tapWake
+
 // Explicit light sleep preserves the gesture, graph and scheduler state.
 // ESP Timer (the source of millis) accounts for elapsed time on wake.
 class ProcessorPower {
@@ -30,14 +42,20 @@ class ProcessorPower {
   void begin() { enabled = true; }
   bool available() const { return enabled; }
 
-  void sleepFor(uint32_t ms) {
+  void sleepFor(uint32_t ms, bool listen = false) {
     if (!ms) return;
+    if (listen && tapWake::asserted()) return;
     // Do not suspend active network sessions, or sleep for the short
     // BUSY callback. A rejected sleep must not turn into a busy loop.
     if (enabled && ms >= 10 && WiFi.getMode() == WIFI_OFF &&
         esp_sleep_enable_timer_wakeup(uint64_t(ms) * 1000) == ESP_OK &&
-        esp_light_sleep_start() == ESP_OK) return;
-    delay(ms);
+        (!listen || esp_sleep_enable_gpio_wakeup() == ESP_OK)) {
+      const auto result = esp_light_sleep_start();
+      if (listen) esp_sleep_disable_wakeup_source(ESP_SLEEP_WAKEUP_GPIO);
+      if (result == ESP_OK || (listen && tapWake::asserted())) return;
+    }
+    // Never block through the next tap on an active radio or sleep error.
+    delay(listen && ms > 40 ? 40 : ms);
   }
 
  private:

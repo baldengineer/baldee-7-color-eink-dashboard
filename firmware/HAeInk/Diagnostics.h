@@ -7,6 +7,9 @@
 #include <time.h>
 #include "DashboardState.h"
 #include "PowerConfig.h"
+#if defined(ARDUINO_FEATHER_ESP32)
+#include "HuzzahBattery.h"
+#endif
 
 // One MQTT device per board. Only the input snapshot is shared by displays.
 struct Diagnostics {
@@ -49,7 +52,9 @@ struct Diagnostics {
     } entities[] = {
       {"ambient_c", "Frame temperature", "temperature", "°C", false},
       {"humidity", "Frame humidity", "humidity", "%", false},
-#if !defined(ARDUINO_FEATHER_ESP32)
+#if defined(ARDUINO_FEATHER_ESP32)
+      {"battery_v", "Battery voltage", "voltage", "V"},
+#else
       {"mcu_c", "MCU temperature", "temperature", "°C"},
 #endif
       {"rssi", "Wi-Fi signal", "signal_strength", "dBm"},
@@ -106,7 +111,7 @@ struct Diagnostics {
   }
 
   size_t state(char (&out)[stateSize], float celsius, int32_t rssi, int32_t freeBytes,
-               float ambientC = NAN, float humidity = NAN) const {
+               float ambientC = NAN, float humidity = NAN, float batteryVoltage = NAN) const {
     JsonDocument doc;
     doc["ambient_c"] = nullptr;
     if (isfinite(ambientC)) doc["ambient_c"] = roundf(ambientC * 10) / 10;
@@ -114,7 +119,11 @@ struct Diagnostics {
     if (humidity >= 0 && humidity <= 100) doc["humidity"] = roundf(humidity * 10) / 10;
 #if defined(ARDUINO_FEATHER_ESP32)
     (void)celsius;  // The original ESP32 has no reliable MCU temperature reading.
+    doc["battery_v"] = nullptr;
+    if (plausibleBatteryVoltage(batteryVoltage))
+      doc["battery_v"] = roundf(batteryVoltage * 100) / 100;
 #else
+    (void)batteryVoltage;
     doc["mcu_c"] = nullptr;
     if (isfinite(celsius)) doc["mcu_c"] = roundf(celsius * 10) / 10;
 #endif

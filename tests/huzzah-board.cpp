@@ -32,6 +32,25 @@ struct {
 
 uint32_t delayed = 0, sleeps = 0;
 uint64_t timerUs = 0;
+constexpr int LED_BUILTIN = 13, OUTPUT = 1, HIGH = 1, LOW = 0, INPUT_PULLDOWN = 2;
+constexpr int GPIO_NUM_25 = 25, GPIO_INTR_HIGH_LEVEL = 5, ESP_SLEEP_WAKEUP_GPIO = 7;
+bool pinHigh = false, gpioWake = false, pinDuringSleep = false, canListen = true;
+void pinMode(int pin, int mode) {
+  assert((pin == 13 && mode == OUTPUT) || (pin == 25 && mode == INPUT_PULLDOWN));
+}
+int digitalRead(int pin) { assert(pin == 25); return pinHigh; }
+int gpio_wakeup_enable(int pin, int mode) {
+  assert(pin == 25 && mode == GPIO_INTR_HIGH_LEVEL);
+  return ESP_OK;
+}
+int esp_sleep_enable_gpio_wakeup() {
+  gpioWake = canListen;
+  return canListen ? ESP_OK : -1;
+}
+void esp_sleep_disable_wakeup_source(int source) {
+  assert(source == ESP_SLEEP_WAKEUP_GPIO && gpioWake);
+  gpioWake = false;
+}
 bool canArm = true, canSleep = true;
 int esp_sleep_enable_timer_wakeup(uint64_t us) {
   timerUs = us;
@@ -39,6 +58,10 @@ int esp_sleep_enable_timer_wakeup(uint64_t us) {
 }
 int esp_light_sleep_start() {
   ++sleeps;
+  if (pinDuringSleep) {
+    assert(gpioWake);
+    pinHigh = true;
+  }
   return canSleep ? ESP_OK : -1;
 }
 void delay(uint32_t ms) { delayed += ms; }
@@ -71,13 +94,26 @@ void checkPower() {
   canSleep = false;
   cpu.sleepFor(10);
   assert(sleeps == 2 && delayed == 1061);
+
+  assert(tapWake::begin());
+  canSleep = true;
+  cpu.sleepFor(60000, true);
+  assert(timerUs == 60000000 && !gpioWake && sleeps == 3);
+  pinDuringSleep = true;
+  canSleep = false;  // a high level at entry can reject sleep
+  cpu.sleepFor(60000, true);
+  assert(!gpioWake && sleeps == 4 && delayed == 1061 && tapWake::asserted());
+  cpu.sleepFor(60000, true);  // already latched, no delay
+  assert(sleeps == 4 && delayed == 1061);
+  pinDuringSleep = pinHigh = false;
+  canListen = false;
+  cpu.sleepFor(60000, true);
+  assert(sleeps == 4 && delayed == 1101);
 }
 
-constexpr int LED_BUILTIN = 13, OUTPUT = 1, HIGH = 1, LOW = 0;
 bool lit = false;
 uint32_t now = UINT32_MAX - 351;
 uint32_t millis() { return now; }
-void pinMode(int pin, int mode) { assert(pin == 13 && mode == OUTPUT); }
 void digitalWrite(int pin, int value) { assert(pin == 13); lit = value == HIGH; }
 struct esp_timer_create_args_t {
   void (*callback)(void*);
@@ -102,9 +138,11 @@ void checkFeedback() {
   assert(led.begin(false) && !lit);
   for (auto cue : {TapFeedback::Cue::Ready, TapFeedback::Cue::Wait}) {
     led.blink(cue);
+    assert(led.active());
     const int half = cue == TapFeedback::Cue::Ready ? 250 : 100;
     for (int ms = 0; ms <= 1000; ms += 50, now += 50) {
       ticks.callback(ticks.arg);
+      assert(led.active() == (ms < 1000));
       assert(lit == (ms < 1000 && (ms / half) % 2 == 0));
     }
   }

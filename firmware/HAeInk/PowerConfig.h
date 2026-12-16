@@ -10,6 +10,10 @@
 #ifndef HA_EINK_ALWAYS_AWAKE
 #define HA_EINK_ALWAYS_AWAKE 0
 #endif
+// HUZZAH32 only. Set to 0 for a four-wire Qwiic cable without INT1.
+#ifndef HA_EINK_USE_INT1
+#define HA_EINK_USE_INT1 1
+#endif
 #ifndef HA_EINK_SLEEP_CPU
 #define HA_EINK_SLEEP_CPU (!HA_EINK_ALWAYS_AWAKE)
 #endif

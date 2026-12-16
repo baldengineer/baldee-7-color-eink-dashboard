@@ -7,13 +7,17 @@
 // sample a short impact in the comparatively slow Wi-Fi loop.
 class Movement {
  public:
+  // A null input keeps the original two-wire sensor polling behavior.
+  void useInterrupt(bool (*asserted)()) { interruptHigh = asserted; }
+  bool waitingForInterrupt() const { return interruptHigh && address && !active(); }
   bool active() const { return knocks.active(); }
 
   uint32_t remainingMs(uint32_t now) const {
     if (!probed) return 0;
-    // TAP_SRC holds one event, not a queue. Keep the idle interval
-    // below the debounce window and resolve subsequent knocks faster.
-    const uint32_t interval = !address ? 30000 : (active() ? 10 : 40);
+    if (waitingForInterrupt() && interruptHigh()) return 0;
+    // Check an idle interrupt-driven sensor once a minute for disconnects.
+    // Poll rapidly during the group to resolve subsequent knocks and silence.
+    const uint32_t interval = !address ? 30000 : active() ? 10 : interruptHigh ? 60000 : 40;
     const uint32_t elapsed = now - lastPoll;
     return elapsed < interval ? interval - elapsed : 0;
   }
@@ -28,6 +32,7 @@ class Movement {
       probed = true;
       return Gesture::None;
     }
+    const bool wokeOnTap = waitingForInterrupt() && interruptHigh();
     uint8_t source;
     if (!readRegister(0x1c, source)) {  // TAP_SRC clears the latch
       address = 0;
@@ -35,9 +40,14 @@ class Movement {
       Serial.println("Modulino Movement disconnected");
       return Gesture::None;
     }
-    // A single latched event cannot describe knocks during a blocking
-    // display refresh or network reconnect. Discard that partial sequence.
-    if (elapsed > Knocks::gapMs) {
+    if (wokeOnTap && !(source & 0x20) && interruptHigh()) {
+      // A stuck high line must not keep the CPU awake indefinitely.
+      interruptHigh = nullptr;
+      Serial.println("Movement INT1 stuck high. Falling back to polling.");
+    }
+    // The first latched tap after a long sleep starts a new group.
+    // An interrupted group cannot be reconstructed from one latched bit.
+    if (!wokeOnTap && elapsed > Knocks::gapMs) {
       knocks.reset();
       return Gesture::None;
     }
@@ -45,6 +55,7 @@ class Movement {
   }
 
  private:
+  bool (*interruptHigh)() = nullptr;
   Knocks knocks;
   uint32_t lastPoll = 0;
   uint8_t address = 0;
@@ -72,7 +83,7 @@ class Movement {
     }
 
     // ST AN5272 sections 5.1 and 5.5.4. Latching requires routing to
-    // INT1 even though Qwiic carries only I2C. No interrupt wire is needed.
+    // INT1 even when operating in polling mode with only Qwiic connected.
     constexpr uint8_t threshold = 5;  // 62.5 mg/step at +/-2 g, lower is more sensitive
     static const uint8_t settings[][2] = {
       {0x11, 0x00},       // CTRL2_G: explicitly power down gyro after a warm reset

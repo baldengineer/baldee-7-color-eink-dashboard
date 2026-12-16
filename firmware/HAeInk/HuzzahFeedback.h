@@ -24,21 +24,27 @@ class TapFeedback {
   }
 
   void blink(Cue cue) { pending.store(cue); }
+  bool active() const { return pending.load() != Cue::None || playing.load(); }
 
  private:
   esp_timer_handle_t timer{};
   std::atomic<Cue> pending{Cue::None};
+  std::atomic<bool> playing{false};
   uint32_t started = 0, halfPeriod = 0;
 
   void tick() {
-    const Cue cue = pending.exchange(Cue::None);
-    if (cue != Cue::None) {
+    if (pending.load() != Cue::None) {
+      playing.store(true);
+      const Cue cue = pending.exchange(Cue::None);
       started = millis();
       halfPeriod = cue == Cue::Ready ? 250 : 100;
     }
     if (!halfPeriod) return;
     const uint32_t elapsed = millis() - started;
     digitalWrite(LED_BUILTIN, elapsed < 1000 && (elapsed / halfPeriod) % 2 == 0 ? HIGH : LOW);
-    if (elapsed >= 1000) halfPeriod = 0;
+    if (elapsed >= 1000) {
+      halfPeriod = 0;
+      playing.store(false);
+    }
   }
 };
