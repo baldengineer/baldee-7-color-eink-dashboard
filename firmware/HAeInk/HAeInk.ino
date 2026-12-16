@@ -337,19 +337,18 @@ void serviceThermo(bool drawing) {
 
 void serviceMovement() {
   const Gesture gesture = movement.poll(millis());
-  if (diagnostics.fault) return;
-  switch (gesture) {
-    case Gesture::Double:
-      if (dashboardState.toggleView(millis())) feedback.pulse();
-      Serial.println(dashboardState.view == View::Entries ?
-                     "Double tap: entries selected" : "Double tap: dashboard selected");
-      break;
-    case Gesture::Triple:
-      if (dashboardState.requestRefresh(millis())) feedback.pulse();
-      Serial.println("Triple tap: refresh requested");
-      break;
-    case Gesture::None: break;
+  if (gesture == Gesture::None) return;
+  if (diagnostics.fault) {
+    feedback.blink(TapFeedback::Cue::Wait);
+    return;
   }
+  const uint32_t now = millis();
+  const bool deferred = gesture == Gesture::Double ? dashboardState.toggleView(now)
+                                                  : dashboardState.requestRefresh(now);
+  feedback.blink(deferred ? TapFeedback::Cue::Wait : TapFeedback::Cue::Ready);
+  if (gesture == Gesture::Triple) Serial.println("Triple tap: refresh requested");
+  else Serial.println(dashboardState.view == View::Entries ?
+                      "Double tap: entries selected" : "Double tap: dashboard selected");
 }
 
 void servicePanel() {
