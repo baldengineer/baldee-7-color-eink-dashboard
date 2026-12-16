@@ -3,6 +3,7 @@
 // It supplies SECRET_SSID, SECRET_PASS, MQTT_HOST, MQTT_PORT, MQTT_USER,
 // MQTT_PASS and MQTT_TLS (1 for TLS, 0 for a plain TCP listener).
 #include <WiFiS3.h>
+#include <WiFiUdp.h>
 #include <ArduinoMqttClient.h>
 #include <ArduinoJson.h>
 #include "arduino_secrets.h"
@@ -23,7 +24,58 @@ size_t pendingBytes = 0;
 uint32_t lastTimestamp = 0;
 uint32_t receivedMs = 0, validForMs = 0;
 bool waitingForClock = false;
-uint32_t clockCheckMs = 0;
+
+// WiFi.getTime() can block for ten seconds on older USB bridge firmware.
+// Use a bounded UDP query to the same NTP endpoint as WiFiS3's example.
+// Only a time request is sent. Neither HA data nor credentials go to NTP.
+uint32_t queryTime() {
+  const IPAddress server(162, 159, 200, 123);
+  WiFiUDP udp;
+  if (!udp.begin(2390)) return 0;
+  uint8_t packet[48] = {};
+  packet[0] = 0x23;  // NTP version 4, client mode
+  // The server echoes our transmit timestamp in its origin field.
+  const uint32_t tag = micros();
+  memcpy(packet + 44, &tag, sizeof(tag));
+  uint32_t epoch = 0;
+  if (udp.beginPacket(server, 123) && udp.write(packet, sizeof(packet)) == sizeof(packet)
+      && udp.endPacket()) {
+    const uint32_t start = millis();
+    while (millis() - start < 2500) {
+      delay(40);
+      if (udp.parsePacket() < 48 || udp.remotePort() != 123 ||
+          !(udp.remoteIP() == server)) continue;
+      if (udp.read(packet, sizeof(packet)) != sizeof(packet)) continue;
+      if ((packet[0] & 7) != 4 || (packet[0] >> 6) == 3 ||
+          packet[1] == 0 || packet[1] > 15 ||
+          memcmp(packet + 28, &tag, sizeof(tag)) != 0) continue;
+      for (int i = 40; i < 44; ++i) epoch = (epoch << 8) | packet[i];
+      epoch -= 2208988800UL;  // NTP 1900 epoch to Unix 1970 epoch
+      break;
+    }
+  }
+  udp.stop();
+  return epoch >= kEarliestEpoch ? epoch : 0;
+}
+
+uint32_t networkTime() {
+  static uint32_t epoch = 0, syncedAt = 0, triedAt = 0;
+  constexpr uint32_t sixHours = 6UL * 60 * 60 * 1000;
+  if (epoch && millis() - syncedAt >= 4 * sixHours) epoch = 0;
+  if ((!epoch || millis() - syncedAt >= sixHours) &&
+      (!triedAt || millis() - triedAt >= 60000)) {
+    triedAt = millis();
+    const uint32_t result = queryTime();
+    if (result) {
+      epoch = result;
+      syncedAt = millis();
+      Serial.println("Clock synchronized via NTP");
+    } else {
+      Serial.println("Clock sync failed, retry in 60 s");
+    }
+  }
+  return epoch ? epoch + (millis() - syncedAt) / 1000 : 0;
+}
 
 // In ArduinoMqttClient the metadata is available only before the last
 // byte is read. Consume even a rejected message to finish the QoS 1 ACK.
@@ -117,19 +169,18 @@ void checkSnapshot(size_t length) {
     return;
   }
   const uint32_t ts = data["ts"];
+  const uint32_t now = networkTime();
   Serial.print("Snapshot ts=");
   Serial.print(ts);
   if (ts < lastTimestamp) {
     Serial.println(" REJECT out of order");
     return;
   }
-  const uint32_t now = WiFi.getTime();
   if (now < kEarliestEpoch) {
     // The Uno can receive retained data before its network clock has synced.
     // Report diagnostic values without promoting them to a fresh sample.
     Serial.println(" UNVERIFIED clock unavailable, retrying");
     waitingForClock = true;
-    clockCheckMs = millis();
   } else {
     waitingForClock = false;
     if (ts > now + 60) {
@@ -184,6 +235,10 @@ bool connectBroker() {
     }
   }
   Serial.println("Wi-Fi connected");
+  if (WiFi.localIP() == IPAddress(0, 0, 0, 0)) {
+    Serial.println("Wi-Fi waiting for DHCP");
+    return false;
+  }
   byte mac[6] = {};
   WiFi.macAddress(mac);
   char id[24];
@@ -204,6 +259,8 @@ void setup() {
   Serial.begin(115200);
   delay(2000);
   Serial.println("Uno R4 WiFi / MQTT snapshot test");
+  Serial.print("Wi-Fi bridge firmware: ");
+  Serial.println(WiFi.firmwareVersion());
   mqtt.setCleanSession(true);
   mqtt.setUsernamePassword(MQTT_USER, MQTT_PASS);
   mqtt.setKeepAliveInterval(120000UL);
@@ -232,12 +289,9 @@ void loop() {
   }
 
   bool replay = Serial.available() && Serial.read() == 'r';
-  if (waitingForClock && millis() - clockCheckMs >= 15000) {
-    clockCheckMs = millis();
-    if (WiFi.getTime() >= kEarliestEpoch) {
-      waitingForClock = false;
-      replay = true;
-    }
+  if (waitingForClock && networkTime()) {
+    waitingForClock = false;
+    replay = true;
   }
   if (replay && !subscribeSnapshot()) return;
   mqtt.poll();
