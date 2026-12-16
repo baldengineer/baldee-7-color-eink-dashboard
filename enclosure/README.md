@@ -10,7 +10,7 @@
 
 Print the [one-page placement template](fit-sheet.pdf) on **US Letter (8.5 × 11 inches) at 100% or Actual size**. Disable scaling and measure the 100 mm bar before placing the boards. The view looks into the plate with the wall behind the paper. Put the keyholes at the top and the charger at the bottom. The colored picture above is an orientation guide. Only the PDF is to scale.
 
-**Wall position.** The keyholes are 100 mm apart, with the pair centered 19 mm to the left of the plate center in this view. Mark the screws 17 mm and 117 mm from the left edge, both 9 mm down from the top. Reusing the previous centered screw locations moves the enclosure **19 mm right** at the same height. The boards and cables stay in their previous positions.
+**Wall position.** Mark all three screw centers 9 mm down from the top, at **17, 117 and 155 mm** from the left edge in this view. The first two retain their 100 mm spacing. For an existing installation, add the third screw 38 mm to the right of the second at the same height. The outer pair spans 138 mm and is centered on the case.
 
 | 50 mm Qwiic cable | Connection | Route |
 | --- | --- | --- |
@@ -58,7 +58,7 @@ Only the hatch uses brass inserts. Clean and hand-tap the other printed pilots b
 | Fixed hatch mounts | 4 × [ruthex RX-M2.5 × 5.7](https://www.ruthex.de/en/products/ruthex-gewindeeinsatz-m2-5-70-stuck-rx-m2-5x5-7-messing-gewindebuchsen) brass inserts | Ø4.0 mm finished through bores, 8 mm long in Ø7.8 bosses. Insert length 5.7 mm, outside knurl Ø4.6 mm. Check the [insert drawing](https://www.ruthex.de/cdn/shop/files/1Tabelle.PT05_eb2a30fa-5c34-46f8-b557-a6c432354560_800x.jpg?v=1748341911) before substituting. |
 | Battery hatch | 4 × M2.5 × 8 mm, 90° flat head | The screws pass through the original 2.2 mm tabs into the inserts. Keep heads flush and avoid overtightening. |
 | Cell | 2 × 12 mm soft hook-and-loop straps, thin insulating liner | Start with about 160 mm per strap. Single webbing layer up to 1.2 mm thick in each 1.4 mm rear recess. Close the overlap on the inside. |
-| Wall | 2 pan-head screws and anchors suited to the wall | Aim for 3.5–4 mm shanks and 7–8.5 mm heads. Test them in the printed slots. |
+| Wall | 3 pan-head screws and anchors suited to the wall | Aim for 3.5–4 mm shanks and 7–8.5 mm heads. Test them in the printed slots. |
 
 ## Install the inserts before the electronics
 
@@ -72,13 +72,13 @@ Place the backplate with its flat **wall side up** and the hatch removed. Suppor
 4. **Route the leads and close the case.** Keep leads clear of the keyholes, mounting columns, hatch and display flex. Leave slack for service. Check the charge cable fits before tightening the four outer rear screws. The enclosure assumes an internal power connection and does not specify or validate an electrical feed to the Uno.
 5. **Load the hatch.** Smooth the strap slots and shelf edges. Thread each strap flat across the outside recess and back through the two slots. Use a smooth insulating liner, then rest the pack on the split shelf with leads down. Use soft nonconductive spacers for smaller packs. Secure the straps loosely enough to avoid compressing the pouch. Leave the center gap clear for wires.
 6. **Connect and check.** With charging disconnected, mate the battery connector through the lower extension of the opening. Leave enough slack to lift the hatch without pulling the connector. Tuck the lead loop away from the seam and screws. Fasten the four flat heads. Check that the hatch sits flat without pressure.
-7. **Hang it.** Level the template and mark the two upper crosses, 100 mm apart. Leave just over 4 mm beneath each head to start. Pass the heads through the large holes and lower the unit 9 mm into the narrow slots. Adjust the screws for a close fit. Leave room to lift the case off again.
+7. **Hang it.** Level the template and mark the three upper crosses. Leave just over 4 mm beneath each head to start. Pass all three heads through the large holes and lower the unit 9 mm into the narrow slots. Adjust the screws for a close fit. Leave room to lift the case off again.
 
 **To change the pack**, disconnect the charger, switch the device off if equipped, lift the frame 9 mm and take it off the wall. Remove only the four countersunk hatch screws. Support the hatch as it lifts. Unplug by the connector housing before releasing the straps. The four outer case screws stay in place.
 
 ## What was checked
 
-The individual print meshes each have one closed shell with consistent winding. The combined project has two. The assembled printed parts had no overlapping volume. A second SolidCraft interference check covered 36 solids including simplified boards, connectors, cable spaces, the cell and both wall screw paths. No pairs were skipped or reported as overlapping. The printed fit, real cable bends, screw retention, temperature readings and charging behavior still need testing.
+The individual print meshes each have one closed shell with consistent winding. The combined project has two. The assembled printed parts had no overlapping volume. A second SolidCraft interference check covered 37 solids including simplified boards, connectors, cable spaces, the cell and all three wall screw paths. No pairs were skipped or reported as overlapping. The printed fit, real cable bends, screw retention, temperature readings and charging behavior still need testing.
 
 The sensor layout uses Arduino's [Movement](https://docs.arduino.cc/resources/models/ABX00101-step.zip) and [Thermo](https://docs.arduino.cc/resources/models/ABX00103-step.zip) STEP models and the [JST SH mating drawing](https://www.jst-mfg.com/product/pdf/eng/eSH.pdf).
 
