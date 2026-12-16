@@ -1,0 +1,53 @@
+# Home Assistant plan for the HUZZAH32
+
+**Keep the single snapshot publisher.** The [HUZZAH32 firmware](../HUZZAH32.md) and Uno accept the same v1 JSON. Each board supplies its own [MQTT device discovery](https://www.home-assistant.io/integrations/mqtt/#mqtt-discovery) and telemetry. No new automation, manual MQTT sensor definitions or Home Assistant restart should be needed.
+
+## Starting point
+
+A read-only check on December 16, 2026 found the enabled `automation.e_paper_dashboard_snapshot` publishing to `eink/home/v1/snapshot` at startup and every 15 minutes, retained at QoS 1. This matches [the repository automation](eink-snapshot.yaml). Its description mentions the Uno, but its data is independent of the board.
+
+The existing MQTT device **eInk Dashboard** has ten enabled entities. A search for those IDs and the device ID found no explicit references in the searchable automations, scripts, scenes, helpers, integration settings or the two saved dashboard configurations. Private integration data, separate YAML and external clients may contain additional references. Leave the Uno device and its history intact.
+
+## 1. Bring up the Feather alongside the Uno
+
+1. Keep MQTT discovery enabled with prefix `homeassistant`. If the broker restricts topics or client IDs, allow the Feather's connection and the access below. Use its own credentials where practical.
+2. Use the Feather's station MAC, formatted as twelve lowercase hex digits without separators, to identify its client ID `eink-<mac>`. Each controller gets a separate ID. Never copy the Uno's identifier to the Feather.
+3. Start with 60-second check-ins. Test with separate panels, or follow the [panel handoff procedure](../HUZZAH32.md#wire-with-power-disconnected) when moving one panel.
+
+| Topic | Access from Feather | Retain |
+| --- | --- | --- |
+| `eink/home/v1/snapshot` | Subscribe, QoS 1 | Publisher retains |
+| `homeassistant/device/eink-<mac>/config` | Publish, QoS 1 | Yes |
+| `eink/home/v1/eink-<mac>/availability` | Publish online and register offline will, QoS 1 | Yes |
+| `eink/home/v1/eink-<mac>/diagnostics` | Publish, QoS 1 | No |
+
+## 2. Verify discovery and decide what to display
+
+Find **eInk Dashboard HUZZAH32** under **Settings → Devices & services → MQTT → Devices**. Confirm the model is **Adafruit HUZZAH32 ESP32 Feather** and the Uno remains a separate device. Expect seven sensors and two binary sensors. Use the actual entity IDs assigned by Home Assistant. Match them by the `eink-<mac>_<key>` unique IDs from [Diagnostics.h](../firmware/HAeInk/Diagnostics.h).
+
+| Existing Uno entity | Feather key | Action |
+| --- | --- | --- |
+| `sensor.eink_dashboard_frame_temperature` | `ambient_c` | Compare local °C with Thermo attached |
+| `sensor.eink_dashboard_frame_humidity` | `humidity` | Compare local relative humidity |
+| `sensor.eink_dashboard_wi_fi_signal` | `rssi` | Check reception in the intended location |
+| `sensor.eink_dashboard_uptime` | `uptime_s` | Should increase across light sleep |
+| `sensor.eink_dashboard_free_memory` | `free_bytes` | Label as Free heap. Establish a new baseline before setting thresholds |
+| `sensor.eink_dashboard_last_display_refresh` | `last_refresh` | Check after a successful frame and the next check-in |
+| `sensor.eink_dashboard_refresh_duration` | `refresh_ms` | Compare the panel refresh step in milliseconds |
+| `binary_sensor.eink_dashboard_data_stale` | `stale` | Check the 35-minute freshness limit |
+| `binary_sensor.eink_dashboard_display_fault` | `fault` | Confirm OFF after a healthy refresh |
+| `sensor.eink_dashboard_mcu_temperature` | — | Uno only. The original ESP32 build omits die temperature |
+
+Absent Thermo readings and initial refresh metrics can be unknown. The first snapshot can draw after the first network session ends. Allow another session for the new refresh information to arrive.
+
+## 3. Check reporting and deployment timing
+
+- Confirm the two clients can connect without evicting each other. A retained duplicate should leave the panel asleep. Verify a later quarter-hour publication produces a new frame.
+- Intentional disconnect leaves retained availability online. With the Feather powered off, check that its [sensors](https://www.home-assistant.io/integrations/sensor.mqtt/) and [binary sensors](https://www.home-assistant.io/integrations/binary_sensor.mqtt/) expire after three missed intervals and recover on reconnect. The Uno should remain independent. Expiry tracks loss of diagnostics, while Data stale tracks the age of the shared snapshot.
+- After bench testing, set only the Feather's check-in period to 900 seconds if desired. Confirm discovery updates `expire_after` from 180 to 2700 seconds. Keep the publisher at 15 minutes. After a Home Assistant restart the next check-in restores live readings.
+
+## 4. Keep both or roll back
+
+Keep both sets of measurements separate when both boards run. For a permanent switch, recheck consumers, note the original references, and change only the intended cards, alerts or helpers to the verified Feather IDs. Review UI groups, Min/Max options and external tools separately. Reopen each changed consumer and verify its readings. Preserve any deliberate Uno references.
+
+To roll back, restore any changed references and power down the Feather. Return the panel to the Uno after the rest interval. Leave both discovery records in place during evaluation. There is no snapshot automation change to undo.

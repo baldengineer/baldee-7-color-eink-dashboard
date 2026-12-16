@@ -1,28 +1,25 @@
 // Home Assistant dashboard. Stage arduino_secrets.h outside the repository.
-#include <WiFiS3.h>
-#include <WiFiUdp.h>
-#include <ArduinoMqttClient.h>
+#include "arduino_secrets.h"
 #include <Wire.h>
 #include "PowerSchedule.h"
-#include "ProcessorPower.h"
-#include "RadioPower.h"
+#if defined(ARDUINO_FEATHER_ESP32)
+#include "Huzzah32.h"
+SET_LOOP_TASK_STACK_SIZE(16384);  // discovery buffer plus TLS call stack
+#elif defined(ARDUINO_UNOWIFIR4)
+#include "UnoR4.h"
+#else
+#error "Select Arduino UNO R4 WiFi or Adafruit ESP32 Feather (original HUZZAH32)"
+#endif
+#include <WiFiUdp.h>
+#include <ArduinoMqttClient.h>
 #include "DashboardState.h"
 #include "Decode.h"
 #include "Diagnostics.h"
-#include "McuTemperature.h"
 #include "FrameClimate.h"
 #include "Thermo.h"
 #include "Movement.h"
-#include "TapFeedback.h"
-#include "RefreshFlash.h"
 #include "Panel.h"
-#include "arduino_secrets.h"
 
-#if MQTT_TLS
-WiFiSSLClient network;
-#else
-WiFiClient network;
-#endif
 MqttClient mqtt(network);
 constexpr char kTopic[] = "eink/home/v1/snapshot";
 ProcessorPower processor;
@@ -33,22 +30,13 @@ Thermo thermo;
 FrameClimate climate;
 Movement movement;
 TapFeedback feedback;
-RefreshFlash dataFlash;
-history::Log<RefreshFlash> refreshHistory(dataFlash);
 uint32_t savedSleep = 0;
 bool waitingForClock = false;
 bool discoveryPending = true;
 uint32_t discoveredAt = 0;
 
-// On the Renesas Uno core, the heap grows upward and the main stack
-// downward. This is a point-in-time gap, not a stack high-water mark.
-extern "C" void* _sbrk(int);
-int32_t freeMemory() {
-  return int32_t(__get_MSP() - uintptr_t(_sbrk(0)));
-}
-
 void reportMemory() {
-  Serial.print("Stack/heap gap bytes=");
+  Serial.print(kMemoryLabel);
   Serial.println(freeMemory());
 }
 
@@ -70,6 +58,11 @@ uint32_t queryTime() {
     const uint32_t start = millis();
     while (millis() - start < 2500) {
       processor.sleepFor(40);
+#if defined(ARDUINO_FEATHER_ESP32)
+      // NetworkUDP won't parse the next datagram while a rejected packet
+      // or an NTP extension is still buffered. WiFiS3 clears it on parse.
+      udp.clear();
+#endif
       if (udp.parsePacket() < 48 || udp.remotePort() != 123 ||
           !(udp.remoteIP() == server)) continue;
       if (udp.read(packet, sizeof(packet)) != sizeof(packet)) continue;
@@ -225,6 +218,14 @@ bool connectBroker() {
   Serial.println("Wi-Fi connected");
   // Re-anchor to UTC in scheduled windows without waking just for NTP.
   syncClock(kGuardMs);
+#if defined(ARDUINO_FEATHER_ESP32) && MQTT_TLS
+  // mbedTLS checks the broker certificate against the ESP32 system clock.
+  const timeval utc{static_cast<time_t>(currentTime()), 0};
+  if (!utc.tv_sec || settimeofday(&utc, nullptr) != 0) {
+    Serial.println("Waiting for NTP before MQTT TLS");
+    return false;
+  }
+#endif
   byte mac[6] = {};
   WiFi.macAddress(mac);
   // A failed WiFiS3 query can leave the buffer untouched. Never register a
@@ -275,18 +276,13 @@ void setup() {
   Serial.begin(115200);
   if (power::sleepCpu) processor.begin();
   processor.sleepFor(2000);
-  Serial.println("Uno R4 WiFi / HA eInk dashboard");
+  beginBoard();
   Serial.print("Check-in seconds=");
   Serial.println(power::updateSeconds);
   Serial.println(power::windowed ? "Windowed Wi-Fi" : "Continuous Wi-Fi");
-  Serial.println(power::continuousScan ? "Continuous matrix scan" : "Matrix scan during cues");
   display.epd2.setBusyCallback([](const void*) { processor.sleepFor(1); });
-  Serial.print("Wi-Fi bridge firmware: ");
-  Serial.println(WiFi.firmwareVersion());
-  Wire1.begin();  // the Uno R4 WiFi's 3.3 V Qwiic connector
-  Wire1.setWireTimeout(10000);
-  if (!feedback.begin(power::continuousScan)) Serial.println("LED matrix unavailable");
-  switch (dataFlash.begin() ? refreshHistory.load(savedSleep) : history::Status::Error) {
+  if (!feedback.begin(power::continuousScan)) Serial.println("Tap feedback unavailable");
+  switch (loadHistory(savedSleep)) {
     case history::Status::Valid: Serial.println("Saved panel time. Awaiting NTP."); break;
     case history::Status::Empty: Serial.println("No panel history. Using boot waits."); break;
     case history::Status::Invalid: Serial.println("Invalid panel history. Using boot waits."); break;
@@ -507,7 +503,7 @@ void serviceNetwork(bool hold, bool manualDue) {
 void loop() {
   static bool warned = false;
   if (power::sleepCpu && !processor.available() && !warned) {
-    Serial.println("RA4M1 sleep unavailable. Using active delays.");
+    Serial.println("Processor sleep unavailable. Using active delays.");
     warned = true;
   }
   serviceMovement();

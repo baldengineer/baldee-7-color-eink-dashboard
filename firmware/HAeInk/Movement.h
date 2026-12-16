@@ -1,8 +1,6 @@
 #pragma once
 
-#ifdef ARDUINO
-#include <Wire.h>
-#endif
+#include "ModulinoBus.h"
 #include "Knocks.h"
 
 // Modulino Movement, LSM6DSOX. Use its tap engine instead of trying to
@@ -53,11 +51,11 @@ class Movement {
   bool probed = false;
 
   bool readRegister(uint8_t reg, uint8_t& value) {
-    Wire1.beginTransmission(address);
-    Wire1.write(reg);
-    if (Wire1.endTransmission(false) != 0 || Wire1.requestFrom(address, 1) != 1)
+    modulinoWire.beginTransmission(address);
+    modulinoWire.write(reg);
+    if (modulinoWire.endTransmission(false) != 0 || modulinoWire.requestFrom(address, 1) != 1)
       return false;
-    const int data = Wire1.read();
+    const int data = modulinoWire.read();
     if (data < 0) return false;
     value = uint8_t(data);
     return true;
@@ -88,10 +86,10 @@ class Movement {
       {0x5e, 0x40},       // MD1_CFG: single tap on INT1
     };
     for (const auto& setting : settings) {
-      Wire1.beginTransmission(address);
-      Wire1.write(setting[0]);
-      Wire1.write(setting[1]);
-      if (Wire1.endTransmission() != 0) {
+      modulinoWire.beginTransmission(address);
+      modulinoWire.write(setting[0]);
+      modulinoWire.write(setting[1]);
+      if (modulinoWire.endTransmission() != 0) {
         address = 0;
         return false;
       }

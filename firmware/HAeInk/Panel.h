@@ -3,7 +3,6 @@
 #include <GxEPD2_7C.h>
 #include "Dashboard.h"
 
-constexpr uint8_t kCS = 10, kDC = 9, kReset = 8, kBusy = 7;
 constexpr uint16_t kPageRows = 16;
 constexpr uint32_t kSetupTimeoutMs = 5000;
 constexpr uint32_t kRefreshTimeoutMs = 45000;

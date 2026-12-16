@@ -2,7 +2,7 @@
 
 #include <stdint.h>
 #ifdef ARDUINO
-#include <Wire.h>
+#include "ModulinoBus.h"
 #endif
 
 // Modulino Thermo (ABX00103) with the factory address jumper setting.
@@ -12,14 +12,14 @@ class Thermo {
 #ifdef ARDUINO
   bool read(float& celsius, float& humidity) {
     constexpr uint8_t gxht = 0x45, hs = 0x44;
-    Wire1.beginTransmission(gxht);
-    Wire1.write(0x24);  // high repeatability, no clock stretching
-    Wire1.write(uint8_t(0));
-    const uint8_t status = Wire1.endTransmission();
+    modulinoWire.beginTransmission(gxht);
+    modulinoWire.write(0x24);  // high repeatability, no clock stretching
+    modulinoWire.write(uint8_t(0));
+    const uint8_t status = modulinoWire.endTransmission();
     if (status == 2) {  // address NACK, try the earlier HS3003 board
-      Wire1.beginTransmission(hs);
-      Wire1.write(uint8_t(0));  // measurement request as in Arduino_HS300x
-      if (Wire1.endTransmission() != 0) return false;
+      modulinoWire.beginTransmission(hs);
+      modulinoWire.write(uint8_t(0));  // measurement request as in Arduino_HS300x
+      if (modulinoWire.endTransmission() != 0) return false;
     } else if (status != 0) {
       return false;
     }
@@ -27,10 +27,10 @@ class Thermo {
     const bool modern = status == 0;
     delay(modern ? 20 : 40);  // GXHT30C up to 15.5 ms, HS3003 nominally 33.9 ms
     const uint8_t count = modern ? 6 : 4;
-    if (Wire1.requestFrom(modern ? gxht : hs, count) != count) return false;
+    if (modulinoWire.requestFrom(modern ? gxht : hs, count) != count) return false;
     uint8_t data[6];
     for (uint8_t i = 0; i < count; ++i) {
-      const int value = Wire1.read();
+      const int value = modulinoWire.read();
       if (value < 0) return false;
       data[i] = uint8_t(value);
     }

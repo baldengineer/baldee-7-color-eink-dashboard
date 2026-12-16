@@ -8,7 +8,7 @@
 #include "DashboardState.h"
 #include "PowerConfig.h"
 
-// One MQTT device per Uno. Only the input snapshot is shared by displays.
+// One MQTT device per board. Only the input snapshot is shared by displays.
 struct Diagnostics {
   char id[18];  // eink- followed by the twelve hex digits of the Wi-Fi MAC
   char configTopic[56], stateTopic[56], availabilityTopic[56];
@@ -24,11 +24,20 @@ struct Diagnostics {
   }
 
   size_t discovery(char (&out)[configSize]) const {
+#if defined(ARDUINO_FEATHER_ESP32)
+    static constexpr char deviceName[] = "eInk Dashboard HUZZAH32";
+    static constexpr char model[] = "Adafruit HUZZAH32 ESP32 Feather";
+    static constexpr char memoryName[] = "Free heap";
+#else
+    static constexpr char deviceName[] = "eInk Dashboard";
+    static constexpr char model[] = "Arduino UNO R4 WiFi";
+    static constexpr char memoryName[] = "Free memory";
+#endif
     JsonDocument doc;
     doc["device"]["identifiers"][0] = id;
-    doc["device"]["name"] = "eInk Dashboard";
+    doc["device"]["name"] = deviceName;
     doc["device"]["manufacturer"] = "BaldEE";
-    doc["device"]["model"] = "Arduino UNO R4 WiFi";
+    doc["device"]["model"] = model;
     doc["origin"]["name"] = "HAeInk";
     doc["state_topic"] = stateTopic;
     doc["availability_topic"] = availabilityTopic;
@@ -40,10 +49,12 @@ struct Diagnostics {
     } entities[] = {
       {"ambient_c", "Frame temperature", "temperature", "°C", false},
       {"humidity", "Frame humidity", "humidity", "%", false},
+#if !defined(ARDUINO_FEATHER_ESP32)
       {"mcu_c", "MCU temperature", "temperature", "°C"},
+#endif
       {"rssi", "Wi-Fi signal", "signal_strength", "dBm"},
       {"uptime_s", "Uptime", "duration", "s"},
-      {"free_bytes", "Free memory", "data_size", "B"},
+      {"free_bytes", memoryName, "data_size", "B"},
       {"last_refresh", "Last display refresh", "timestamp", nullptr},
       {"refresh_ms", "Refresh duration", "duration", "ms"},
       {"stale", "Data stale", "problem", nullptr},
@@ -101,8 +112,12 @@ struct Diagnostics {
     if (isfinite(ambientC)) doc["ambient_c"] = roundf(ambientC * 10) / 10;
     doc["humidity"] = nullptr;
     if (humidity >= 0 && humidity <= 100) doc["humidity"] = roundf(humidity * 10) / 10;
+#if defined(ARDUINO_FEATHER_ESP32)
+    (void)celsius;  // The original ESP32 has no reliable MCU temperature reading.
+#else
     doc["mcu_c"] = nullptr;
     if (isfinite(celsius)) doc["mcu_c"] = roundf(celsius * 10) / 10;
+#endif
     doc["rssi"] = nullptr;
     if (rssi < 0 && rssi >= -127) doc["rssi"] = rssi;
     doc["uptime_s"] = uint32_t(uptimeMs / 1000);

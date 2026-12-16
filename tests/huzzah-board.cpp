@@ -1,0 +1,128 @@
+// C++17 host checks for the original HUZZAH32. Hardware calls are fakes.
+#include <cassert>
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+#include <initializer_list>
+
+constexpr int WIFI_OFF = 0, WIFI_STA = 1, WL_CONNECTED = 3, ESP_OK = 0;
+struct IPAddress {
+  uint8_t last;
+  IPAddress(int, int, int, uint8_t n) : last(n) {}
+  bool operator!=(IPAddress ip) const { return last != ip.last; }
+};
+struct {
+  bool save = true, reconnect = true, stuck = false;
+  int state = WIFI_OFF, statusCode = 0;
+  uint8_t last = 0;
+  void persistent(bool on) { save = on; }
+  void setAutoReconnect(bool on) { reconnect = on; }
+  void begin(const char* ssid, const char* password) {
+    assert(!save && !reconnect && !strcmp(ssid, "ssid") && !strcmp(password, "pass"));
+    state = WIFI_STA;
+  }
+  int status() const { return statusCode; }
+  IPAddress localIP() const { return IPAddress(0, 0, 0, last); }
+  bool mode(int next) {
+    if (!stuck) state = next;
+    return true;
+  }
+  int getMode() const { return state; }
+} WiFi;
+
+uint32_t delayed = 0, sleeps = 0;
+uint64_t timerUs = 0;
+bool canArm = true, canSleep = true;
+int esp_sleep_enable_timer_wakeup(uint64_t us) {
+  timerUs = us;
+  return canArm ? ESP_OK : -1;
+}
+int esp_light_sleep_start() {
+  ++sleeps;
+  return canSleep ? ESP_OK : -1;
+}
+void delay(uint32_t ms) { delayed += ms; }
+#include "../firmware/HAeInk/HuzzahPower.h"
+
+void checkPower() {
+  ProcessorPower cpu;
+  cpu.sleepFor(10);  // comparison build
+  cpu.begin();
+  cpu.sleepFor(1);   // display BUSY
+  assert(!sleeps && delayed == 11);
+  radio::start("ssid", "pass");
+  assert(!radio::ready());
+  WiFi.statusCode = WL_CONNECTED;
+  assert(!radio::ready());
+  WiFi.last = 42;
+  assert(radio::ready());
+  WiFi.stuck = true;
+  assert(!radio::powerDown());
+  cpu.sleepFor(40);
+  assert(!sleeps && delayed == 51);
+  WiFi.stuck = false;
+  assert(radio::powerDown());
+  cpu.sleepFor(40);
+  assert(sleeps == 1 && timerUs == 40000 && delayed == 51);
+  canArm = false;
+  cpu.sleepFor(1000);
+  assert(sleeps == 1 && delayed == 1051);
+  canArm = true;
+  canSleep = false;
+  cpu.sleepFor(10);
+  assert(sleeps == 2 && delayed == 1061);
+}
+
+constexpr int LED_BUILTIN = 13, OUTPUT = 1, HIGH = 1, LOW = 0;
+bool lit = false;
+uint32_t now = UINT32_MAX - 351;
+uint32_t millis() { return now; }
+void pinMode(int pin, int mode) { assert(pin == 13 && mode == OUTPUT); }
+void digitalWrite(int pin, int value) { assert(pin == 13); lit = value == HIGH; }
+struct esp_timer_create_args_t {
+  void (*callback)(void*);
+  void* arg;
+  const char* name;
+  bool skip_unhandled_events;
+} ticks;
+using esp_timer_handle_t = esp_timer_create_args_t*;
+int esp_timer_create(const esp_timer_create_args_t* args, esp_timer_handle_t* handle) {
+  ticks = *args;
+  *handle = &ticks;
+  return ESP_OK;
+}
+int esp_timer_start_periodic(esp_timer_handle_t timer, uint64_t period) {
+  assert(timer == &ticks && period == 50000 && ticks.skip_unhandled_events);
+  return ESP_OK;
+}
+#include "../firmware/HAeInk/HuzzahFeedback.h"
+
+void checkFeedback() {
+  TapFeedback led;
+  assert(led.begin(false) && !lit);
+  for (auto cue : {TapFeedback::Cue::Ready, TapFeedback::Cue::Wait}) {
+    led.blink(cue);
+    const int half = cue == TapFeedback::Cue::Ready ? 250 : 100;
+    for (int ms = 0; ms <= 1000; ms += 50, now += 50) {
+      ticks.callback(ticks.arg);
+      assert(lit == (ms < 1000 && (ms / half) % 2 == 0));
+    }
+  }
+  led.blink(TapFeedback::Cue::Ready);
+  ticks.callback(ticks.arg);
+  now += 300;
+  ticks.callback(ticks.arg);
+  assert(!lit);
+  led.blink(TapFeedback::Cue::Wait);
+  ticks.callback(ticks.arg);
+  assert(lit);
+  now += 1200;
+  ticks.callback(ticks.arg);
+  assert(!lit);
+}
+
+int main() {
+  checkPower();
+  checkFeedback();
+  puts("HUZZAH32 Wi-Fi, sleep and LED tests passed");
+}

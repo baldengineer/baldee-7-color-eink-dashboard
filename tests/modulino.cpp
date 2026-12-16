@@ -30,7 +30,12 @@ struct {
     return source;
   }
   void knock() { registers[0x1c] = 0x20; }
-} Wire1;
+} testBus;
+#if defined(ARDUINO_FEATHER_ESP32)
+auto& Wire = testBus;
+#else
+auto& Wire1 = testBus;
+#endif
 struct { void println(const char*) {} } Serial;
 #include "../firmware/HAeInk/Movement.h"
 
@@ -41,18 +46,18 @@ void movementPolling() {
   for (int taps : {2, 3}) {
     for (uint32_t first = 1; first <= 40; ++first) {
       Movement movement;
-      Wire1.registers[0x11] = 0x60;  // another sketch left the gyro on
+      testBus.registers[0x11] = 0x60;  // another sketch left the gyro on
       assert(movement.remainingMs(start) == 0);
       assert(movement.poll(start) == Gesture::None);
-      assert(Wire1.registers[0x11] == 0 && Wire1.registers[0x10] == 0x60);
-      assert(Wire1.registers[0x5e] == 0x40 && (Wire1.registers[0x56] & 1));
+      assert(testBus.registers[0x11] == 0 && testBus.registers[0x10] == 0x60);
+      assert(testBus.registers[0x5e] == 0x40 && (testBus.registers[0x56] & 1));
       assert(movement.remainingMs(start) == 40);
       uint32_t next = first, elapsed = 0;
       Gesture result = Gesture::None;
       while (result == Gesture::None && elapsed < 1200) {
         elapsed += movement.remainingMs(start + elapsed);
         if (next <= elapsed) {
-          Wire1.knock();
+          testBus.knock();
           next = next < first + 250 * (taps - 1) ? next + 250 : UINT32_MAX;
         }
         result = movement.poll(start + elapsed);
@@ -64,27 +69,27 @@ void movementPolling() {
   }
 
   Movement movement;
-  Wire1.present = false;
+  testBus.present = false;
   assert(movement.poll(start) == Gesture::None && movement.remainingMs(start) == 30000);
-  Wire1.present = true;
+  testBus.present = true;
   assert(movement.poll(start + 29999) == Gesture::None);
   assert(movement.remainingMs(start + 29999) == 1);
   uint32_t now = start + 30000;
   assert(movement.poll(now) == Gesture::None && movement.remainingMs(now) == 40);
-  Wire1.knock();
+  testBus.knock();
   assert(movement.poll(now + 39) == Gesture::None && !movement.active());
   assert(movement.poll(now + 40) == Gesture::None && movement.active());
-  Wire1.knock();
+  testBus.knock();
   assert(movement.poll(now + 290) == Gesture::None && movement.active());
   // Discard the unfinished gesture and an ambiguous latch after a long
   // blocking operation. A fresh tap starts a new group.
   now += 20000;
-  Wire1.knock();
+  testBus.knock();
   assert(movement.poll(now) == Gesture::None && !movement.active());
   assert(movement.poll(now + 40) == Gesture::None && !movement.active());
-  Wire1.knock();
+  testBus.knock();
   assert(movement.poll(now + 80) == Gesture::None && movement.active());
-  Wire1.present = false;
+  testBus.present = false;
   assert(movement.poll(now + 90) == Gesture::None && !movement.active());
   assert(movement.remainingMs(now + 90) == 30000);
 }

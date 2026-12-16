@@ -1,4 +1,5 @@
 // Host test. Compile as C++17 with ArduinoJson 7's src directory on the include path.
+// Test with and without ARDUINO_FEATHER_ESP32 at HA_EINK_UPDATE_SECONDS=60 and 900.
 #include <cassert>
 #include <cstdio>
 #include <string>
@@ -15,12 +16,27 @@ int main() {
   char config[Diagnostics::configSize], payload[Diagnostics::stateSize];
   const size_t bytes = d.discovery(config);
   JsonDocument discovery, state;
-  assert(bytes > 256 && bytes == strlen(config) && !deserializeJson(discovery, config));
+  assert(bytes > 256 && bytes < sizeof(config) && bytes == strlen(config));
+  assert(!deserializeJson(discovery, config));
   assert(discovery["device"]["identifiers"][0] == d.id);
+  assert(discovery["device"]["manufacturer"] == "BaldEE");
   assert(discovery["state_topic"] == d.stateTopic);
   assert(discovery["availability_topic"] == d.availabilityTopic);
   assert(discovery["qos"] == 1);
-  assert(discovery["components"].size() == 10);
+#if defined(ARDUINO_FEATHER_ESP32)
+  constexpr size_t count = 9;
+  assert(discovery["device"]["name"] == "eInk Dashboard HUZZAH32");
+  assert(discovery["device"]["model"] == "Adafruit HUZZAH32 ESP32 Feather");
+  assert(discovery["components"]["free_bytes"]["name"] == "Free heap");
+  assert(discovery["components"]["mcu_c"].isUnbound());
+#else
+  constexpr size_t count = 10;
+  assert(discovery["device"]["name"] == "eInk Dashboard");
+  assert(discovery["device"]["model"] == "Arduino UNO R4 WiFi");
+  assert(discovery["components"]["free_bytes"]["name"] == "Free memory");
+  assert(discovery["components"]["mcu_c"]["name"] == "MCU temperature");
+#endif
+  assert(discovery["components"].size() == count);
   Diagnostics other;
   const uint8_t secondMac[] = {0x01, 0x00, 0x23, 0x45, 0xab, 0xfe};
   other.identify(secondMac);
@@ -32,8 +48,14 @@ int main() {
   auto read = [&](float temperature = 29.25f, int rssi = -58,
                   float ambientC = NAN, float humidity = NAN) {
     const size_t n = d.state(payload, temperature, rssi, 12000, ambientC, humidity);
-    assert(n && n == strlen(payload) && !deserializeJson(state, payload));
-    assert(state.size() == 10);
+    assert(n && n < sizeof(payload) && n == strlen(payload));
+    assert(!deserializeJson(state, payload));
+    assert(state.size() == count);
+#if defined(ARDUINO_FEATHER_ESP32)
+    assert(state["mcu_c"].isUnbound());
+#else
+    if (!isfinite(temperature)) assert(state["mcu_c"].isNull());
+#endif
     if (n > largestState) largestState = n;
   };
   d.tick(100, Screen::Waiting);
@@ -53,11 +75,11 @@ int main() {
     } else {
       assert(entity["entity_category"] == "diagnostic");
     }
-    assert(entity["expire_after"] == power::expirySeconds);
+    assert(entity["expire_after"] == 3 * HA_EINK_UPDATE_SECONDS);
     const bool binary = key == "stale" || key == "fault";
     assert(entity["platform"] == (binary ? "binary_sensor" : "sensor"));
   }
-  for (const char* key : {"last_refresh", "refresh_ms", "mcu_c", "rssi", "stale",
+  for (const char* key : {"last_refresh", "refresh_ms", "rssi", "stale",
                           "ambient_c", "humidity"})
     assert(state[key].isNull());
   assert(state["fault"] == "OFF");
@@ -80,7 +102,10 @@ int main() {
   assert(state["last_refresh"] == "2024-01-01T00:00:00Z");
   assert(state["refresh_ms"] == 17358 && state["stale"] == "OFF");
   assert(state["rssi"] == -58 && state["free_bytes"] == 12000);
-  assert(fabs(state["mcu_c"].as<double>() - 29.3) < 0.001 && state["uptime_s"] == 2200);
+#if !defined(ARDUINO_FEATHER_ESP32)
+  assert(fabs(state["mcu_c"].as<double>() - 29.3) < 0.001);
+#endif
+  assert(state["uptime_s"] == 2200);
   read(29, -58, NAN, 0);
   assert(state["ambient_c"].isNull() && state["humidity"] == 0);
   read(29, -58, 0, 101);
@@ -89,7 +114,7 @@ int main() {
   d.fault = true;
   d.tick(4400000, Screen::Stale);
   read(NAN, -58, 24, 100);
-  assert(state["mcu_c"].isNull() && state["ambient_c"] == 24 && state["humidity"] == 100);
+  assert(state["ambient_c"] == 24 && state["humidity"] == 100);
   assert(state["stale"] == "ON" && state["fault"] == "ON");
   assert(state["last_refresh"] == "2024-01-01T00:00:00Z" && state["refresh_ms"] == 17358);
   d.tick(UINT32_MAX - 100, Screen::Stale);
