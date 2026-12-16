@@ -10,6 +10,8 @@
 
 Print the [one-page placement template](fit-sheet.pdf) on **US Letter (8.5 × 11 inches) at 100% or Actual size**. Disable scaling and measure the 100 mm bar before placing the boards. The view looks into the plate with the wall behind the paper. Put the keyholes at the top and the charger at the bottom. The colored picture above is an orientation guide. Only the PDF is to scale.
 
+**Wall position.** The keyholes are 100 mm apart, with the pair centered 19 mm to the left of the plate center in this view. Mark the screws 17 mm and 117 mm from the left edge, both 9 mm down from the top. Reusing the previous centered screw locations moves the enclosure **19 mm right** at the same height. The boards and cables stay in their previous positions.
+
 | 50 mm Qwiic cable | Connection | Route |
 | --- | --- | --- |
 | A | Uno right → Movement right | Loop down beside the boards, to the left of the hatch screws. |
@@ -30,7 +32,7 @@ These are CAD previews. The colors are illustrative. Screws, straps and wiring a
 | Panel and image alignment | 138.5 × 100.5 mm PCB, 133.5 × 95.5 mm hole pitch. The 118 × 89 mm window sits 2.25 mm above the PCB center to suit the 114.9 × 85.8 mm image. Flex tail down. |
 | Front of PCB to glass face | 3.6 mm available. Leave an air gap. Check that the four Ø5.6 mm lands touch only the exposed board. |
 | Display harness | 14.35 mm from the PCB edge to the right inside wall. Check the plug and a gentle wire turn. Keep the bottom flex loop free. |
-| Uno | 7.5 mm standoffs. The installed barrel jack clears the display PCB by 2.19 mm in CAD. The right-angle headers point outward. Check the pins and plugs pass above Movement and the left wall screw head. |
+| Uno | 7.5 mm standoffs. The installed barrel jack clears the display PCB by 2.19 mm in CAD. The left keyhole entry clears the digital header envelope by 2.2 mm in plan view. Keep the leads to the right of this opening and check the lower plugs pass above Movement. |
 | Both Modulinos | Each PCB is 41 × 25.36 mm on 3 mm standoffs. Four Ø3.2 holes per board on a 32 × 16 mm pattern. Movement sits immediately below the Uno. Thermo sits at the lower vents. Nominal board gaps are 1.3 mm. |
 | Charger | The bottom notch is 16 × 12 mm. The check used a 15 × 9 mm Micro-B plug body. Leave the optional USB-A socket off. |
 | Removable pack | Tested in CAD at 50.5 × 62.5 × 8.1 mm, with 0.8 mm underneath. The clear span between strap slots is 51.7 mm. Check the pouch seams, protection board and lead exit as well as the cell. |
@@ -76,7 +78,7 @@ Place the backplate with its flat **wall side up** and the hatch removed. Suppor
 
 ## What was checked
 
-The individual print meshes each have one closed shell with consistent winding. The combined project has two. The assembled printed parts had no overlapping volume. A second SolidCraft interference check covered 35 solids including simplified boards, connectors, cable spaces, the cell and the left wall screw path. No pairs were skipped or reported as overlapping. The printed fit, real cable bends, screw retention, temperature readings and charging behavior still need testing.
+The individual print meshes each have one closed shell with consistent winding. The combined project has two. The assembled printed parts had no overlapping volume. A second SolidCraft interference check covered 36 solids including simplified boards, connectors, cable spaces, the cell and both wall screw paths. No pairs were skipped or reported as overlapping. The printed fit, real cable bends, screw retention, temperature readings and charging behavior still need testing.
 
 The sensor layout uses Arduino's [Movement](https://docs.arduino.cc/resources/models/ABX00101-step.zip) and [Thermo](https://docs.arduino.cc/resources/models/ABX00103-step.zip) STEP models and the [JST SH mating drawing](https://www.jst-mfg.com/product/pdf/eng/eSH.pdf).
 
