@@ -137,17 +137,38 @@ inline void weather(Adafruit_GFX& c, const Snapshot& s) {
   forecastDay(c, "Tomorrow", s.forecast[1], 174);
 }
 
+inline void lockIcon(Adafruit_GFX& c, int x, int y, bool locked) {
+  const uint16_t ink = locked ? GxEPD_GREEN : GxEPD_RED;
+  // Swing the shackle out to the right so the shape alone shows the state.
+  const int bodyX = locked ? x : x - 4;
+  const int archX = locked ? bodyX : bodyX + 16;
+  c.fillCircle(archX, y - 7, 10, ink);
+  c.fillCircle(archX, y - 7, 5, GxEPD_WHITE);
+  c.fillRect(archX - 10, y - 7, 21, 11, GxEPD_WHITE);
+  c.fillRect(archX - 10, y - 7, 5, 7, ink);
+  c.fillRect(archX + 6, y - 7, 5, locked ? 7 : 4, ink);
+
+  c.fillRoundRect(bodyX - 14, y - 1, 29, 19, 3, ink);
+  c.fillCircle(bodyX, y + 6, 3, GxEPD_WHITE);
+  c.fillRect(bodyX - 1, y + 6, 3, 8, GxEPD_WHITE);
+}
+
 inline void entryState(Adafruit_GFX& c, const char* state, int x, int y, bool lock) {
   if (!*state) {
     label(c, bold, "?", x, y);
     return;
   }
+  if (lock) {
+    const bool locked = strcmp(state, "locked") == 0;
+    if (locked || strcmp(state, "unlocked") == 0) {
+      lockIcon(c, x, y - 9, locked);
+      return;
+    }
+  }
   char text[10];
   strcpy(text, state);  // validated HA door or lock state
   text[0] = toupper(text[0]);
-  const uint16_t normal = lock ? GxEPD_GREEN : GxEPD_BLACK;
-  const bool secure = strcmp(state, lock ? "locked" : "closed") == 0;
-  label(c, body, text, x, y, secure ? normal : GxEPD_RED);
+  label(c, body, text, x, y, strcmp(state, "closed") == 0 ? GxEPD_BLACK : GxEPD_RED);
 }
 
 inline void tables(Adafruit_GFX& c, const Snapshot& s, bool stale) {
