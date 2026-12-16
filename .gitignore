@@ -12,6 +12,7 @@ build/
 .pio/
 
 # Local credentials (keep example headers in Git)
+mqtt-test.json
 arduino_secrets.h
 secrets.h
 
