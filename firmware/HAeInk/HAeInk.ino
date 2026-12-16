@@ -3,8 +3,14 @@
 #include <WiFiS3.h>
 #include <WiFiUdp.h>
 #include <ArduinoMqttClient.h>
+#include <Wire.h>
 #include "DashboardState.h"
 #include "Decode.h"
+#include "Diagnostics.h"
+#include "McuTemperature.h"
+#include "FrameClimate.h"
+#include "Thermo.h"
+#include "Movement.h"
 #include "Panel.h"
 #include "arduino_secrets.h"
 
@@ -16,15 +22,24 @@ WiFiClient network;
 MqttClient mqtt(network);
 constexpr char kTopic[] = "eink/home/v1/snapshot";
 constexpr uint32_t kMaxRetryMs = 300000;
+uint32_t failedMs = 0, retryMs = 0;
 DashboardState dashboardState;
+Diagnostics diagnostics;
+Thermo thermo;
+FrameClimate climate;
+Movement movement;
 bool waitingForClock = false;
 
 // On the Renesas Uno core, the heap grows upward and the main stack
 // downward. This is a point-in-time gap, not a stack high-water mark.
 extern "C" void* _sbrk(int);
+int32_t freeMemory() {
+  return int32_t(__get_MSP() - uintptr_t(_sbrk(0)));
+}
+
 void reportMemory() {
   Serial.print("Stack/heap gap bytes=");
-  Serial.println(int32_t(__get_MSP() - uintptr_t(_sbrk(0))));
+  Serial.println(freeMemory());
 }
 
 // WiFi.getTime() can block for ten seconds on older USB bridge firmware.
@@ -100,7 +115,7 @@ void receiveSnapshot(int size) {
     uint8_t discard[64];
     while (mqtt.available()) {
       if (mqtt.read(discard, sizeof(discard)) <= 0) {
-        mqtt.stop();
+        network.stop();
         break;
       }
     }
@@ -108,7 +123,7 @@ void receiveSnapshot(int size) {
   }
   if (mqtt.read(payload, size) != size) {
     Serial.println("REJECT incomplete message");
-    mqtt.stop();
+    network.stop();
     return;
   }
 
@@ -149,7 +164,7 @@ void receiveSnapshot(int size) {
 bool subscribeSnapshot() {
   if (!mqtt.subscribe(kTopic, 1)) {
     Serial.println("MQTT subscription failed");
-    mqtt.stop();
+    network.stop();
     return false;
   }
   Serial.print("Subscribed ");
@@ -157,6 +172,26 @@ bool subscribeSnapshot() {
   Serial.print(" qos=");
   Serial.println(mqtt.subscribeQoS());
   return true;
+}
+
+// Supplying the length streams past ArduinoMqttClient's 256-byte buffer.
+// Keep each WiFiS3 modem write small. A short write invalidates the packet.
+bool publish(const char* topic, const char* payload, size_t size, bool retain) {
+  if (!size || !mqtt.beginMessage(topic, (unsigned long)size, retain, 1, false))
+    return false;
+  while (size) {
+    const size_t chunk = size > 512 ? 512 : size;
+    if (mqtt.write((const uint8_t*)payload, chunk) != chunk) return false;
+    payload += chunk;
+    size -= chunk;
+  }
+  return mqtt.endMessage() == 1;
+}
+
+bool discoverDevice() {
+  char config[Diagnostics::configSize];
+  const size_t size = diagnostics.discovery(config);
+  return publish(diagnostics.configTopic, config, size, true);
 }
 
 bool connectBroker() {
@@ -177,18 +212,35 @@ bool connectBroker() {
   syncClock();
   byte mac[6] = {};
   WiFi.macAddress(mac);
-  char id[24];
-  snprintf(id, sizeof(id), "eink-%02x%02x%02x%02x%02x%02x",
-           mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
-  mqtt.setId(id);
+  // A failed WiFiS3 query can leave the buffer untouched. Never register a
+  // second, all-zero device in Home Assistant if the modem didn't answer.
+  const byte emptyMac[6] = {};
+  if (memcmp(mac, emptyMac, sizeof(mac)) == 0) {
+    Serial.println("Wi-Fi MAC unavailable");
+    return false;
+  }
+  diagnostics.identify(mac);
+  mqtt.setId(diagnostics.id);
+  mqtt.beginWill(diagnostics.availabilityTopic, 7, true, 1);
+  mqtt.print("offline");
+  mqtt.endWill();
   if (!mqtt.connect(MQTT_HOST, MQTT_PORT)) {
     Serial.print("MQTT connect error=");
     Serial.println(mqtt.connectError());
     mqtt.stop();
     return false;
   }
-  Serial.println("MQTT connected. Send r to request retained replay.");
-  return subscribeSnapshot();
+  // Send discovery before subscribing so the snapshot decoder never needs
+  // memory while the larger discovery buffer is on the stack.
+  if (!discoverDevice() || !subscribeSnapshot() ||
+      !publish(diagnostics.availabilityTopic, "online", 6, true)) {
+    Serial.println("MQTT discovery or subscription failed");
+    network.stop();  // close without DISCONNECT so the broker sends the will
+    return false;
+  }
+  diagnostics.pending = true;
+  Serial.println("MQTT connected. Diagnostics registered. Send r to request retained replay.");
+  return true;
 }
 
 void setup() {
@@ -197,6 +249,8 @@ void setup() {
   Serial.println("Uno R4 WiFi / HA eInk dashboard");
   Serial.print("Wi-Fi bridge firmware: ");
   Serial.println(WiFi.firmwareVersion());
+  Wire1.begin();  // the Uno R4 WiFi's 3.3 V Qwiic connector
+  Wire1.setWireTimeout(10000);
   mqtt.setCleanSession(true);
   mqtt.setUsernamePassword(MQTT_USER, MQTT_PASS);
   mqtt.setKeepAliveInterval(120000UL);
@@ -204,19 +258,21 @@ void setup() {
   mqtt.onMessage(receiveSnapshot);
 }
 
+void scheduleRetry() {
+  failedMs = millis();
+  retryMs = retryMs ? retryMs * 2 : 5000;
+  if (retryMs > kMaxRetryMs) retryMs = kMaxRetryMs;
+  Serial.print("Retry in seconds: ");
+  Serial.println(retryMs / 1000);
+}
+
 void serviceMqtt() {
-  static uint32_t failedMs = 0, retryMs = 0;
   if (!mqtt.connected()) {
     if (millis() - failedMs < retryMs) return;
     if (!connectBroker()) {
-      failedMs = millis();
-      retryMs = retryMs ? retryMs * 2 : 5000;
-      if (retryMs > kMaxRetryMs) retryMs = kMaxRetryMs;
-      Serial.print("Retry in seconds: ");
-      Serial.println(retryMs / 1000);
+      scheduleRetry();
       return;
     }
-    retryMs = 0;
   }
 
   bool replay = Serial.available() && Serial.read() == 'r';
@@ -229,9 +285,38 @@ void serviceMqtt() {
   mqtt.poll();
 }
 
+void serviceThermo(bool drawing) {
+  static bool sampled = false;
+  static uint32_t last = 0;
+  const uint32_t age = millis() - last;
+  if (sampled && age < (drawing ? 1000UL : 60000UL)) return;
+  float celsius = NAN, humidity = NAN;
+  const bool ok = thermo.read(celsius, humidity);
+  if (!sampled || ok != isfinite(climate.celsius)) {
+    Serial.println(ok ? "Modulino Thermo ready" : "Modulino Thermo unavailable");
+    diagnostics.pending = true;
+  }
+  sampled = true;
+  last = millis();
+  climate.record(last, celsius, humidity);
+}
+
+void serviceMovement() {
+  switch (movement.poll(millis())) {
+    case Gesture::Double:
+      dashboardState.toggleView();
+      Serial.println(dashboardState.view == View::Entries ?
+                     "Double tap: entries selected" : "Double tap: dashboard selected");
+      break;
+    case Gesture::Triple:
+      dashboardState.requestRefresh();
+      Serial.println("Triple tap: refresh requested");
+      break;
+    case Gesture::None: break;
+  }
+}
+
 void servicePanel() {
-  static bool fault = false;
-  if (fault) return;
   const uint32_t now = millis();
   const Screen previous = dashboardState.mode;
   dashboardState.tick(now);
@@ -243,27 +328,58 @@ void servicePanel() {
     Serial.println((kGuardMs - now + 999) / 1000);
     nextReport = now + 30000;
   }
-  if (!dashboardState.due(now)) return;
+  const bool drawing = !diagnostics.fault && dashboardState.due(now);
+  serviceThermo(drawing);
+  if (!drawing) return;
 
-  // Only serviceMqtt() changes the sample. It cannot run during a frame.
+  // All 28 pages use the same local readings and Home Assistant sample.
+  dashboardState.tick(millis());
   const Screen mode = dashboardState.mode;
+  Serial.println(dashboardState.view == View::Entries ? "View entries" : "View dashboard");
   Serial.print("Frame ");
   Serial.print(mode == Screen::Fresh ? "FRESH" : mode == Screen::Stale ? "STALE" : "WAITING");
   Serial.print(" ts=");
   Serial.println(dashboardState.sample.ts);
-  if (!showFrame(dashboardState.sample, mode)) {
-    fault = true;
+  if (!showFrame(dashboardState.sample, mode, dashboardState.view, climate)) {
+    diagnostics.fault = true;
+    diagnostics.pending = true;
     Serial.println("FAULT display stopped. Check BUSY, wiring and supply before reset.");
     return;
   }
   dashboardState.displayed(millis());
+  diagnostics.refreshed(currentTime(), display.epd2.refreshMs);
   Serial.print("Frame complete ms=");
   Serial.println(millis() - now);
   reportMemory();
 }
 
+void serviceDiagnostics() {
+  const uint32_t now = millis();
+  diagnostics.tick(now, dashboardState.mode);
+  if (!diagnostics.due(now) || !mqtt.connected()) return;
+  float temperature;
+  if (!readMcuTemperature(temperature)) temperature = NAN;
+  char payload[Diagnostics::stateSize];
+  const size_t size = diagnostics.state(payload, temperature, WiFi.RSSI(), freeMemory(),
+                                        climate.celsius, climate.humidity);
+  // endMessage() polls for PUBACK and can dispatch a newer snapshot.
+  // Keep telemetry outside that callback and never retain live readings.
+  if (!publish(diagnostics.stateTopic, payload, size, false)) {
+    Serial.println("MQTT diagnostics failed, reconnecting");
+    network.stop();
+    scheduleRetry();
+    return;
+  }
+  retryMs = 0;  // both subscription and telemetry succeeded
+  diagnostics.pending = false;
+  diagnostics.publishedMs = now;
+  Serial.println("Diagnostics sent");
+}
+
 void loop() {
+  serviceMovement();
   serviceMqtt();
   servicePanel();  // also runs while offline or waiting for a reconnect
+  serviceDiagnostics();
   delay(30);
 }

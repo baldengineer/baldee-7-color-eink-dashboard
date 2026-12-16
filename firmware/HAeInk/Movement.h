@@ -1,0 +1,90 @@
+#pragma once
+
+#include <Wire.h>
+#include "Knocks.h"
+
+// Modulino Movement, LSM6DSOX. Use its tap engine instead of trying to
+// sample a short impact in the comparatively slow Wi-Fi loop.
+class Movement {
+ public:
+  Gesture poll(uint32_t now) {
+    const uint32_t elapsed = now - lastPoll;
+    if (!address) {
+      if (probed && elapsed < 30000) return Gesture::None;
+      lastPoll = now;
+      if (configure()) Serial.println("Modulino Movement ready");
+      else if (!probed) Serial.println("Modulino Movement unavailable");
+      probed = true;
+      return Gesture::None;
+    }
+    if (elapsed < 40) return Gesture::None;
+    lastPoll = now;
+    uint8_t source;
+    if (!readRegister(0x1c, source)) {  // TAP_SRC clears the latch
+      address = 0;
+      knocks.reset();
+      Serial.println("Modulino Movement disconnected");
+      return Gesture::None;
+    }
+    // A single latched event cannot describe knocks during a blocking
+    // display refresh or network reconnect. Discard that partial sequence.
+    if (elapsed > Knocks::gapMs) {
+      knocks.reset();
+      return Gesture::None;
+    }
+    return knocks.update(now, (source & 0x20) != 0);  // SINGLE_TAP
+  }
+
+ private:
+  Knocks knocks;
+  uint32_t lastPoll = 0;
+  uint8_t address = 0;
+  bool probed = false;
+
+  bool readRegister(uint8_t reg, uint8_t& value) {
+    Wire1.beginTransmission(address);
+    Wire1.write(reg);
+    if (Wire1.endTransmission(false) != 0 || Wire1.requestFrom(address, 1) != 1)
+      return false;
+    const int data = Wire1.read();
+    if (data < 0) return false;
+    value = uint8_t(data);
+    return true;
+  }
+
+  bool configure() {
+    uint8_t value;
+    for (address = 0x6a; address <= 0x6b; ++address) {
+      if (readRegister(0x0f, value) && value == 0x6c) break;  // WHO_AM_I
+    }
+    if (address > 0x6b) {
+      address = 0;
+      return false;
+    }
+
+    // ST AN5272 sections 5.1 and 5.5.4. Latching requires routing to
+    // INT1 even though Qwiic carries only I2C. No interrupt wire is needed.
+    constexpr uint8_t threshold = 5;  // 62.5 mg/step at +/-2 g, lower is more sensitive
+    static const uint8_t settings[][2] = {
+      {0x10, 0x60},       // CTRL1_XL: 417 Hz, +/-2 g
+      {0x56, 0x4f},       // TAP_CFG0: all axes, latched, clear on read
+      {0x57, threshold},  // TAP_CFG1: X
+      {0x58, 0x80 | threshold},  // TAP_CFG2: Y, enable basic interrupts
+      {0x59, threshold},  // TAP_THS_6D: Z
+      {0x5a, 0x06},       // INT_DUR2: 38 ms shock, 9.6 ms quiet
+      {0x5b, 0x00},       // WAKE_UP_THS: detect individual taps
+      {0x5e, 0x40},       // MD1_CFG: single tap on INT1
+    };
+    for (const auto& setting : settings) {
+      Wire1.beginTransmission(address);
+      Wire1.write(setting[0]);
+      Wire1.write(setting[1]);
+      if (Wire1.endTransmission() != 0) {
+        address = 0;
+        return false;
+      }
+    }
+    if (!readRegister(0x1c, value)) address = 0;
+    return address != 0;
+  }
+};

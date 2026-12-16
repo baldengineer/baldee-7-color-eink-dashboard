@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Snapshot.h"
+#include "FrameClimate.h"
 #include "WeatherIcon.h"
 #include <Fonts/FreeSans12pt7b.h>
 #include <Fonts/FreeSansBold9pt7b.h>
@@ -57,19 +58,21 @@ inline void label(Adafruit_GFX& c, const GFXfont& font, const char* text, int x,
   c.print(text);
 }
 
-inline void clockFace(Adafruit_GFX& c, int x, int y) {
-  c.fillCircle(x, y, 12, GxEPD_BLACK);
-  c.fillCircle(x, y, 10, GxEPD_WHITE);
-  c.fillRect(x - 1, y - 7, 2, 8, GxEPD_BLACK);
-  c.drawLine(x, y, x + 6, y + 3, GxEPD_BLACK);
-  c.drawLine(x, y + 1, x + 6, y + 4, GxEPD_BLACK);
-}
-
-inline void header(Adafruit_GFX& c, const Snapshot& s, bool stale) {
-  label(c, bold, s.date, 15, 36, GxEPD_BLACK, Align::Left, 355);
-  clockFace(c, 393, 28);
-  label(c, small, stale ? "STALE" : "AS OF", 444, 34, stale ? GxEPD_RED : GxEPD_BLACK);
-  label(c, bold, s.time, 585, 36, GxEPD_BLACK, Align::Right, 105);
+inline void header(Adafruit_GFX& c, const Snapshot& s, Screen mode, int16_t localF) {
+  const bool waiting = mode == Screen::Waiting;
+  const bool stale = mode == Screen::Stale;
+  label(c, bold, waiting ? "Waiting for data" : s.date, 15, 36, GxEPD_BLACK, Align::Left, 316);
+  char value[7] = "?";
+  if (localF != kUnknown) snprintf(value, sizeof(value), "%d", int(localF));
+  const int right = 374 + (int(measure(c, bold, value).w) - 26) / 2;
+  label(c, bold, value, right, 36, GxEPD_BLUE, Align::Right);
+  c.drawCircle(right + 5, 22, 3, GxEPD_BLUE);
+  c.drawCircle(right + 5, 22, 2, GxEPD_BLUE);
+  label(c, bold, "F", right + 11, 36, GxEPD_BLUE, Align::Left);
+  if (!waiting) {
+    label(c, small, stale ? "STALE" : "AS OF", 444, 34, stale ? GxEPD_RED : GxEPD_BLACK);
+    label(c, bold, s.time, 585, 36, GxEPD_BLACK, Align::Right, 105);
+  }
   c.fillRect(15, 54, 570, 3, GxEPD_BLACK);
 }
 
@@ -137,23 +140,25 @@ inline void weather(Adafruit_GFX& c, const Snapshot& s) {
   forecastDay(c, "Tomorrow", s.forecast[1], 174);
 }
 
-inline void lockIcon(Adafruit_GFX& c, int x, int y, bool locked) {
+inline void lockIcon(Adafruit_GFX& c, int x, int y, bool locked, int scale = 1) {
   const uint16_t ink = locked ? GxEPD_GREEN : GxEPD_RED;
   // Swing the shackle out to the right so the shape alone shows the state.
-  const int bodyX = locked ? x : x - 4;
-  const int archX = locked ? bodyX : bodyX + 16;
-  c.fillCircle(archX, y - 7, 10, ink);
-  c.fillCircle(archX, y - 7, 5, GxEPD_WHITE);
-  c.fillRect(archX - 10, y - 7, 21, 11, GxEPD_WHITE);
-  c.fillRect(archX - 10, y - 7, 5, 7, ink);
-  c.fillRect(archX + 6, y - 7, 5, locked ? 7 : 4, ink);
+  const int bodyX = locked ? x : x - 4 * scale;
+  const int archX = locked ? bodyX : bodyX + 16 * scale;
+  const int archY = y - 7 * scale;
+  c.fillCircle(archX, archY, 10 * scale, ink);
+  c.fillCircle(archX, archY, 5 * scale, GxEPD_WHITE);
+  c.fillRect(archX - 10 * scale, archY, 20 * scale + 1, 11 * scale, GxEPD_WHITE);
+  c.fillRect(archX - 10 * scale, archY, 5 * scale, 7 * scale, ink);
+  c.fillRect(archX + 5 * scale + 1, archY, 5 * scale, (locked ? 7 : 4) * scale, ink);
 
-  c.fillRoundRect(bodyX - 14, y - 1, 29, 19, 3, ink);
-  c.fillCircle(bodyX, y + 6, 3, GxEPD_WHITE);
-  c.fillRect(bodyX - 1, y + 6, 3, 8, GxEPD_WHITE);
+  c.fillRoundRect(bodyX - 14 * scale, y - scale, 28 * scale + 1, 19 * scale, 3 * scale, ink);
+  c.fillCircle(bodyX, y + 6 * scale, 3 * scale, GxEPD_WHITE);
+  c.fillRect(bodyX - scale, y + 6 * scale, 2 * scale + 1, 8 * scale, GxEPD_WHITE);
 }
 
-inline void entryState(Adafruit_GFX& c, const char* state, int x, int y, bool lock) {
+inline void entryState(Adafruit_GFX& c, const char* state, int x, int y, bool lock,
+                       int scale = 1) {
   if (!*state) {
     label(c, bold, "?", x, y);
     return;
@@ -161,7 +166,7 @@ inline void entryState(Adafruit_GFX& c, const char* state, int x, int y, bool lo
   if (lock) {
     const bool locked = strcmp(state, "locked") == 0;
     if (locked || strcmp(state, "unlocked") == 0) {
-      lockIcon(c, x, y - 9, locked);
+      lockIcon(c, x, y - 9, locked, scale);
       return;
     }
   }
@@ -170,6 +175,8 @@ inline void entryState(Adafruit_GFX& c, const char* state, int x, int y, bool lo
   text[0] = toupper(text[0]);
   label(c, body, text, x, y, strcmp(state, "closed") == 0 ? GxEPD_BLACK : GxEPD_RED);
 }
+
+static const char* const entries[] = {"Front", "Side", "Back"};
 
 inline void tables(Adafruit_GFX& c, const Snapshot& s, bool stale) {
   c.fillRect(15, 215, 267, 40, GxEPD_BLACK);
@@ -190,7 +197,6 @@ inline void tables(Adafruit_GFX& c, const Snapshot& s, bool stale) {
   }
 
   static const char* const rooms[] = {"Kitchen", "Lab", "Garage"};
-  static const char* const entries[] = {"Front", "Side", "Back"};
   for (int i = 0; i < 3; ++i) {
     const int y = 293 + 59 * i;
     c.drawFastHLine(15, y + 20, 267, GxEPD_BLACK);
@@ -208,19 +214,105 @@ inline void tables(Adafruit_GFX& c, const Snapshot& s, bool stale) {
   }
 }
 
+inline void climatePanel(Adafruit_GFX& c, const FrameClimate& local) {
+  c.fillRect(15, 290, 405, 34, GxEPD_BLACK);
+  c.fillRect(432, 290, 153, 34, GxEPD_BLACK);
+  label(c, small, "FRAME TEMPERATURE", 26, 313, GxEPD_WHITE, Align::Left);
+  label(c, small, "6 HOURS", 408, 313, GxEPD_WHITE, Align::Right);
+  label(c, small, "HUMIDITY", 509, 313, GxEPD_WHITE);
+  char rh[8] = "?";
+  if (isfinite(local.humidity)) snprintf(rh, sizeof(rh), "%d%%", int(roundf(local.humidity)));
+  label(c, jumbo, rh, 509, 398, GxEPD_BLUE);
+
+  int low = 32767, high = -32767;
+  for (int value : local.history) {
+    if (value == kUnknown) continue;
+    if (value < low) low = value;
+    if (value > high) high = value;
+  }
+  if (low > high) {
+    label(c, body, "Thermo unavailable", 217, 388);
+    return;
+  }
+  // Scale to whole degrees with at least a 2 F span. Keep missing slots
+  // blank so a disconnected sensor never appears to hold a constant value.
+  low = int(floorf(low / 10.0f));
+  high = int(ceilf(high / 10.0f));
+  if (high - low < 2) { --low; ++high; }
+  for (int i = 0; i < 2; ++i) {
+    const int y = 344 + i * 54;
+    char mark[8];
+    snprintf(mark, sizeof(mark), "%d F", i ? low : high);
+    label(c, small, mark, 68, y + 6, GxEPD_BLACK, Align::Right);
+    c.drawFastHLine(83, y, 313, GxEPD_BLACK);
+  }
+  label(c, small, "-6 h", 83, 429);
+  label(c, small, "-3 h", 239, 429);
+  label(c, small, "Now", 395, 429);
+  int previousY = 0;
+  for (int i = 0; i < FrameClimate::slots; ++i) {
+    const int value = local.history[i];
+    if (value == kUnknown) { previousY = 0; continue; }
+    const int x = 83 + 13 * i;
+    const int y = 398 - (value - low * 10) * 54 / ((high - low) * 10);
+    if (previousY) {
+      for (int dy = -1; dy <= 1; ++dy)
+        c.drawLine(x - 13, previousY + dy, x, y + dy, GxEPD_BLUE);
+    }
+    c.fillCircle(x, y, i == FrameClimate::slots - 1 ? 5 : 2, GxEPD_BLUE);
+    previousY = y;
+  }
+}
+
+inline void entryView(Adafruit_GFX& c, const Snapshot& s, Screen mode, const FrameClimate& local) {
+  if (mode == Screen::Fresh) {
+    int locked = 0;
+    for (const auto& state : s.locks) {
+      if (strcmp(state, "locked") == 0) ++locked;
+    }
+    char summary[20];
+    snprintf(summary, sizeof(summary), "%d OF 3 LOCKED", locked);
+    c.fillRect(15, 72, 570, 36, GxEPD_BLACK);
+    label(c, small, "ENTRY CHECK", 26, 96, GxEPD_WHITE, Align::Left);
+    label(c, small, summary, 574, 96, GxEPD_WHITE, Align::Right);
+    for (int i = 0; i < 3; ++i) {
+      const int x = 110 + 190 * i;
+      if (i) c.drawFastVLine(x - 95, 120, 153, GxEPD_BLACK);
+      label(c, bold, entries[i], x, 142);
+      entryState(c, s.locks[i], x, 207, true, 2);
+      if (i == 2) label(c, body, "No contact", x, 269);
+      else if (!s.doors[i][0]) label(c, body, "Door ?", x, 269);
+      else if (strcmp(s.doors[i], "closed") == 0) label(c, body, "Door closed", x, 269);
+      else label(c, bold, "Door open", x, 269, GxEPD_RED);
+    }
+  } else {
+    label(c, large, "Entry states hidden", 300, 162, GxEPD_RED);
+    label(c, body, "No fresh Home Assistant sample", 300, 211);
+  }
+  climatePanel(c, local);
+}
+
 }  // namespace dashboard
 
 // The caller clears each page to white and disables wrapping. The renderer
 // never reads the clock, MQTT or live sensors during a frame.
-inline void drawDashboard(Adafruit_GFX& canvas, const Snapshot& sample, Screen mode) {
+inline void drawDashboard(Adafruit_GFX& canvas, const Snapshot& sample, Screen mode,
+                          View view, const FrameClimate& climate) {
+  dashboard::header(canvas, sample, mode, climate.degreesF());
+  if (view == View::Entries) {
+    dashboard::entryView(canvas, sample, mode, climate);
+    return;
+  }
   if (mode == Screen::Waiting) {
-    dashboard::clockFace(canvas, 300, 162);
     dashboard::label(canvas, dashboard::large, "WAITING FOR DATA", 300, 222);
     dashboard::label(canvas, dashboard::body, "No verified Home Assistant sample", 300, 267);
     return;
   }
   const bool stale = mode == Screen::Stale;
-  dashboard::header(canvas, sample, stale);
   dashboard::weather(canvas, sample);
   dashboard::tables(canvas, sample, stale);
+}
+
+inline void drawDashboard(Adafruit_GFX& canvas, const Snapshot& sample, Screen mode) {
+  drawDashboard(canvas, sample, mode, View::Dashboard, FrameClimate{});
 }

@@ -11,6 +11,13 @@ class DashboardState {
  public:
   Snapshot sample{};
   Screen mode = Screen::Waiting;
+  View view = View::Dashboard;
+
+  void toggleView() {
+    view = view == View::Dashboard ? View::Entries : View::Dashboard;
+  }
+
+  void requestRefresh() { pending = true; }
 
   Verdict accept(const Snapshot& next, uint32_t epoch, uint32_t nowMs) {
     if (epoch < kEarliestEpoch) return Verdict::Unverified;
@@ -47,15 +54,17 @@ class DashboardState {
 
   bool due(uint32_t nowMs) const {
     const uint32_t elapsed = nowMs - sleptMs;
-    return elapsed >= kGuardMs && (pending || elapsed >= kDayMs);
+    return elapsed >= kGuardMs && (pending || view != shown || elapsed >= kDayMs);
   }
 
   void displayed(uint32_t nowMs) {
     sleptMs = nowMs;
+    shown = view;
     pending = false;
   }
 
  private:
+  View shown = View::Dashboard;
   uint32_t receivedMs = 0, validForMs = 0;
   uint32_t sleptMs = 0;  // apply the same guard on reset as after hibernation
   bool pending = true;   // show WAITING if the first sample never arrives

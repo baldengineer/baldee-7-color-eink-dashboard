@@ -57,7 +57,7 @@ void reportTiming(const char* phase, uint32_t elapsed, bool ok) {
   Serial.println(ok ? " ms OK" : " ms FAULT");
 }
 
-bool showFrame(const Snapshot& sample, Screen mode) {
+bool showFrame(const Snapshot& sample, Screen mode, View view, const FrameClimate& climate) {
   static bool initialized = false;
   if (!initialized) {
     display.init(115200, true, 2, false, SPI, SPISettings(2000000, MSBFIRST, SPI_MODE0));
@@ -75,7 +75,7 @@ bool showFrame(const Snapshot& sample, Screen mode) {
   if (ready) {
     do {
       // firstPage() and nextPage() clear each page to white.
-      drawDashboard(display, sample, mode);
+      drawDashboard(display, sample, mode, view, climate);
       ++pages;
     } while (display.nextPage());  // one refresh, then powerOff()
     Serial.print("Pages sent: ");

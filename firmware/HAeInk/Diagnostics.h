@@ -1,0 +1,136 @@
+#pragma once
+
+#include <ArduinoJson.h>
+#include <math.h>
+#include <stdio.h>
+#include <string.h>
+#include <time.h>
+#include "DashboardState.h"
+
+// One MQTT device per Uno. Only the input snapshot is shared by displays.
+struct Diagnostics {
+  char id[18];  // eink- followed by the twelve hex digits of the Wi-Fi MAC
+  char configTopic[56], stateTopic[56], availabilityTopic[56];
+  static constexpr uint32_t intervalMs = 60000;
+  static constexpr size_t configSize = 2944, stateSize = 256;
+
+  void identify(const uint8_t mac[6]) {
+    snprintf(id, sizeof(id), "eink-%02x%02x%02x%02x%02x%02x",
+             mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
+    snprintf(configTopic, sizeof(configTopic), "homeassistant/device/%s/config", id);
+    snprintf(stateTopic, sizeof(stateTopic), "eink/home/v1/%s/diagnostics", id);
+    snprintf(availabilityTopic, sizeof(availabilityTopic), "eink/home/v1/%s/availability", id);
+  }
+
+  size_t discovery(char (&out)[configSize]) const {
+    JsonDocument doc;
+    doc["device"]["identifiers"][0] = id;
+    doc["device"]["name"] = "eInk Dashboard";
+    doc["device"]["manufacturer"] = "BaldEE";
+    doc["device"]["model"] = "Arduino UNO R4 WiFi";
+    doc["origin"]["name"] = "HAeInk";
+    doc["state_topic"] = stateTopic;
+    doc["availability_topic"] = availabilityTopic;
+    doc["qos"] = 1;
+
+    static const struct {
+      const char *key, *name, *deviceClass, *unit;
+      bool diagnostic = true;
+    } entities[] = {
+      {"ambient_c", "Frame temperature", "temperature", "°C", false},
+      {"humidity", "Frame humidity", "humidity", "%", false},
+      {"mcu_c", "MCU temperature", "temperature", "°C"},
+      {"rssi", "Wi-Fi signal", "signal_strength", "dBm"},
+      {"uptime_s", "Uptime", "duration", "s"},
+      {"free_bytes", "Free memory", "data_size", "B"},
+      {"last_refresh", "Last display refresh", "timestamp", nullptr},
+      {"refresh_ms", "Refresh duration", "duration", "ms"},
+      {"stale", "Data stale", "problem", nullptr},
+      {"fault", "Display fault", "problem", nullptr},
+    };
+    for (const auto& entity : entities) {
+      JsonObject component = doc["components"][entity.key].to<JsonObject>();
+      component["platform"] = strcmp(entity.deviceClass, "problem") == 0
+                                  ? "binary_sensor" : "sensor";
+      component["name"] = entity.name;
+      component["device_class"] = entity.deviceClass;
+      if (entity.diagnostic) component["entity_category"] = "diagnostic";
+      component["expire_after"] = 3 * intervalMs / 1000;
+      if (entity.unit) {
+        component["unit_of_measurement"] = entity.unit;
+        component["state_class"] = "measurement";
+      }
+      char field[48];
+      snprintf(field, sizeof(field), "%s_%s", id, entity.key);
+      component["unique_id"] = field;
+      snprintf(field, sizeof(field), "{{ value_json.%s }}", entity.key);
+      component["value_template"] = field;
+    }
+    return encode(doc, out);
+  }
+
+  bool fault = false;
+  bool pending = true;
+  uint32_t publishedMs = 0;
+
+  // Accumulate deltas even while disconnected so uptime survives millis() wrap.
+  void tick(uint32_t now, Screen mode) {
+    uptimeMs += uint32_t(now - previousMs);
+    previousMs = now;
+    if (mode != previousMode) {
+      previousMode = mode;
+      pending = true;
+    }
+  }
+
+  bool due(uint32_t now) const {
+    return pending || now - publishedMs >= intervalMs;
+  }
+
+  void refreshed(uint32_t epoch, uint32_t durationMs) {
+    refreshEpoch = epoch;
+    refreshDurationMs = durationMs;
+    pending = true;
+  }
+
+  size_t state(char (&out)[stateSize], float celsius, int32_t rssi, int32_t freeBytes,
+               float ambientC = NAN, float humidity = NAN) const {
+    JsonDocument doc;
+    doc["ambient_c"] = nullptr;
+    if (isfinite(ambientC)) doc["ambient_c"] = roundf(ambientC * 10) / 10;
+    doc["humidity"] = nullptr;
+    if (humidity >= 0 && humidity <= 100) doc["humidity"] = roundf(humidity * 10) / 10;
+    doc["mcu_c"] = nullptr;
+    if (isfinite(celsius)) doc["mcu_c"] = roundf(celsius * 10) / 10;
+    doc["rssi"] = nullptr;
+    if (rssi < 0 && rssi >= -127) doc["rssi"] = rssi;
+    doc["uptime_s"] = uint32_t(uptimeMs / 1000);
+    doc["free_bytes"] = freeBytes;
+    doc["last_refresh"] = nullptr;
+    if (refreshEpoch) {
+      const time_t completed = refreshEpoch;
+      const struct tm* utc = gmtime(&completed);
+      char timestamp[21];
+      if (utc && strftime(timestamp, sizeof(timestamp), "%Y-%m-%dT%H:%M:%SZ", utc))
+        doc["last_refresh"] = timestamp;
+    }
+    doc["refresh_ms"] = nullptr;
+    if (refreshDurationMs) doc["refresh_ms"] = refreshDurationMs;
+    doc["stale"] = nullptr;  // waiting at startup is neither fresh nor stale
+    if (previousMode != Screen::Waiting || uptimeMs >= kStaleSeconds * 1000UL)
+      doc["stale"] = previousMode == Screen::Fresh ? "OFF" : "ON";
+    doc["fault"] = fault ? "ON" : "OFF";
+    return encode(doc, out);
+  }
+
+ private:
+  Screen previousMode = Screen::Waiting;
+  uint64_t uptimeMs = 0;
+  uint32_t previousMs = 0, refreshEpoch = 0, refreshDurationMs = 0;
+
+  template <size_t N>
+  static size_t encode(const JsonDocument& doc, char (&out)[N]) {
+    if (doc.overflowed() || measureJson(doc) >= N) return 0;
+    return serializeJson(doc, out, N);
+  }
+};
