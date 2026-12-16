@@ -1,6 +1,6 @@
 // Phase 1: Waveshare 5.65" e-Paper Module (F), 600 x 448, seven colors.
 // Confirm a 5 V-compatible driver board before wiring the Uno R4 WiFi.
-// DIN -> D11, CLK -> D13. See docs/display-test.md for the bench procedure.
+// DIN -> D11, CLK -> D13. CS -> D10, DC -> D9, RST -> D8, BUSY -> D7.
 #include <GxEPD2_7C.h>
 
 constexpr uint8_t kCS = 10, kDC = 9, kReset = 8, kBusy = 7;

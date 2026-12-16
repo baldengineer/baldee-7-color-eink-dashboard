@@ -2,17 +2,18 @@
 
 A USB-powered Arduino Uno R4 WiFi displays Home Assistant data on a 5.65-inch Waveshare seven-color e-paper module. One screen shows current weather, today's and tomorrow's highs and lows, room temperatures and humidity, and separate door and deadbolt states.
 
-![Dashboard preview showing the weather, three rooms, and three entries](docs/dashboard-preview.png)
-
-*600 × 448 layout preview with fictional readings.*
-
 Home Assistant publishes a JSON snapshot at startup and every 15 minutes. The MQTT broker retains the latest snapshot on `eink/home/v1/snapshot` at QoS 1, so the Uno can catch up after reconnecting. The Uno draws the image in 28 strips of 16 rows, refreshes the panel once, then puts the panel to sleep while staying connected to Wi-Fi.
 
 ## Set up the dashboard
 
-1. **Wire the display.** With USB disconnected, follow the [wiring table](docs/display-test.md#wire-the-unpowered-board) for the Waveshare 5.65-inch (F) module. Check that the driver board supports 5 V before using that wiring.
-2. **Prepare the Arduino environment.** Install the Arduino UNO R4 Boards package and the GxEPD2, Adafruit GFX, Adafruit BusIO, ArduinoMqttClient, and ArduinoJson 7 libraries. The [build notes](docs/dashboard-test.md#build-upload-and-monitor-on-the-bench-pc) list the tested versions.
-3. **Configure Home Assistant.** Connect the MQTT integration to your broker. Paste [the snapshot automation](home-assistant/eink-snapshot.yaml) into the YAML editor for a single automation. Replace both occurrences of `weather.home` and the sensor and lock entity IDs with yours. Keep the [JSON keys](docs/dashboard-plan.md#sample-message) unchanged. To rename rooms or entries on screen, edit [Dashboard.h](firmware/HAeInk/Dashboard.h). Save the automation and run its actions once to publish the first snapshot.
+1. **Wire the display.** Disconnect USB and confirm the Waveshare 5.65-inch (F) driver board supports 5 V before using these connections.
+
+   | Module | VCC | GND | DIN | CLK | CS | DC | RST | BUSY |
+   | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+   | Uno R4 WiFi | 5V | GND | D11 | D13 | D10 | D9 | D8 | D7 |
+
+2. **Prepare the Arduino environment.** Install the Arduino UNO R4 Boards package and the GxEPD2, Adafruit GFX, Adafruit BusIO, ArduinoMqttClient, and ArduinoJson 7 libraries.
+3. **Configure Home Assistant.** Connect the MQTT integration to your broker. Paste [the snapshot automation](home-assistant/eink-snapshot.yaml) into the YAML editor for a single automation. Replace both occurrences of `weather.home` and the sensor and lock entity IDs with yours. Keep the JSON keys used by [the decoder](firmware/HAeInk/Decode.h) unchanged. To rename rooms or entries on screen, edit [Dashboard.h](firmware/HAeInk/Dashboard.h). Save the automation and run its actions once to publish the first snapshot.
 4. **Configure the Uno.** Copy the entire [HAeInk sketch folder](firmware/HAeInk) to a private location outside the repository and any synced folders. Create `arduino_secrets.h` beside `HAeInk.ino` in that copy. Use the example below and adjust the port and TLS setting for your broker. Keep the header and compiled firmware private.
 
    ```cpp
@@ -37,9 +38,9 @@ The header shows when Home Assistant sampled the data. Once the sample is 35 min
 
 | Check | What to look for |
 | --- | --- |
-| [Display test](docs/display-test.md) | Three numbered color patterns without Wi-Fi or MQTT |
-| [MQTT test](docs/mqtt-test.md) | Retained and live snapshots over serial without refreshing the panel |
-| [Dashboard test](docs/dashboard-test.md) | End-to-end refresh timings, stale data handling, and hardware results |
+| [Display test](firmware/DisplayTest/DisplayTest.ino) | Three numbered color patterns without Wi-Fi or MQTT |
+| [MQTT test](firmware/MqttTest/MqttTest.ino) | Retained and live snapshots over serial without refreshing the panel |
+| [Dashboard](firmware/HAeInk/HAeInk.ino) | A fresh snapshot followed by 28 pages, a full refresh, and a sleep command |
 
 ## License
 

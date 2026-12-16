@@ -1,3 +1,6 @@
+# Local project documentation
+/docs/
+
 # Arduino IDE and CLI build output
 build/
 *.o
