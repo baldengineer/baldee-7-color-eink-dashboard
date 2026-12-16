@@ -1,0 +1,99 @@
+alias: E-paper dashboard snapshot
+description: >-
+  Publish a retained snapshot for the Uno R4 WiFi at startup and every
+  15 minutes. Temperatures are in Fahrenheit. Missing readings are JSON null.
+mode: single
+triggers:
+  - trigger: homeassistant
+    event: start
+  - trigger: time_pattern
+    minutes: "/15"
+actions:
+  - alias: Fetch the daily forecast when available
+    action: weather.get_forecasts
+    target:
+      entity_id: weather.home
+    data:
+      type: daily
+    response_variable: daily
+    continue_on_error: true
+
+  - alias: Publish current conditions, room readings and entry states
+    action: mqtt.publish
+    data:
+      topic: eink/home/v1/snapshot
+      qos: 1
+      retain: true
+      payload: |-
+        {% set sampled = now() %}
+        {% set weather = 'weather.home' %}
+        {% set unit = state_attr(weather, 'temperature_unit') %}
+        {% set response = (daily | default({}, true)).get(weather) or {} %}
+        {% set days = response.get('forecast') or [] %}
+
+        {% macro fahrenheit(value, units, returns) %}
+          {% if is_number(value) and units in ['°C', '°F'] %}
+            {% set f = value | float * 1.8 + 32 if units == '°C' else value | float %}
+            {% do returns(f | round | int) %}
+          {% else %}
+            {% do returns(none) %}
+          {% endif %}
+        {% endmacro %}
+        {% set to_f = fahrenheit | as_function %}
+
+        {# Forecast pairs are high, low. Match dates in the HA time zone. #}
+        {% macro forecast(day, returns) %}
+          {% set pair = namespace(values=[none, none]) %}
+          {% for item in days if item is mapping %}
+            {% set stamp = as_datetime(item.get('datetime'), none) %}
+            {% if stamp and as_local(stamp).date() == day %}
+              {% set pair.values = [to_f(item.get('temperature'), unit),
+                                    to_f(item.get('templow'), unit)] %}
+            {% endif %}
+          {% endfor %}
+          {% do returns(pair.values) %}
+        {% endmacro %}
+        {% set high_low = forecast | as_function %}
+
+        {# Room pairs are temperature, relative humidity. #}
+        {% macro room_readings(temperature, humidity, returns) %}
+          {% set f = to_f(states(temperature), state_attr(temperature, 'unit_of_measurement')) %}
+          {% set rh = states(humidity) %}
+          {% do returns([f, rh | float | round | int if is_number(rh) else none]) %}
+        {% endmacro %}
+        {% set room = room_readings | as_function %}
+
+        {% macro known_state(entity, returns) %}
+          {% do returns(states(entity) if has_value(entity) else none) %}
+        {% endmacro %}
+        {% set known = known_state | as_function %}
+        {% set positions = {'on': 'open', 'off': 'closed'} %}
+        {{ {
+          'v': 1,
+          'ts': as_timestamp(sampled) | int,
+          'date': sampled.strftime('%A, %B %-d'),
+          'time': sampled.strftime('%-I:%M %p'),
+          'weather': {
+            'condition': known(weather),
+            'temp_f': to_f(state_attr(weather, 'temperature'), unit) if has_value(weather) else none,
+            'today': high_low(sampled.date()),
+            'tomorrow': high_low(sampled.date() + timedelta(days=1))
+          },
+          'rooms': {
+            'kitchen': room('sensor.kitchen_baldsense_kitchen_temperature',
+                            'sensor.kitchen_baldsense_kitchen_humidity'),
+            'lab': room('sensor.lab_baldsense_basement_temperature',
+                        'sensor.lab_baldsense_basement_humidity'),
+            'garage': room('sensor.garage_baldsense_garage_temperature',
+                           'sensor.garage_baldsense_garage_humidity')
+          },
+          'doors': {
+            'front': positions.get(states('binary_sensor.living_room_front_door_sensor')),
+            'side': positions.get(states('binary_sensor.stairs_side_door_sensor2'))
+          },
+          'locks': {
+            'front': known('lock.touchscreen_deadbolt_z_wave_plus'),
+            'side': known('lock.stairs_side_lock'),
+            'back': known('lock.kitchen_rear_door')
+          }
+        } | to_json }}
