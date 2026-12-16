@@ -1,0 +1,20 @@
+#pragma once
+
+#include <stdint.h>
+
+enum class Screen { Waiting, Fresh, Stale };
+constexpr int16_t kUnknown = -32768;
+constexpr uint32_t kEarliestEpoch = 1704067200UL;  // 2024-01-01 UTC
+constexpr unsigned kMaxPayload = 1024;
+
+// Owned values survive both the MQTT callback and the JSON document.
+// Empty strings and kUnknown represent explicit nulls from Home Assistant.
+struct Snapshot {
+  uint32_t ts;
+  char date[41], time[17], condition[33];
+  int16_t outdoor;
+  int16_t forecast[2][2];  // today, tomorrow: high and low in F
+  int16_t rooms[3][2];     // kitchen, lab, garage: F and RH
+  char doors[2][7];        // front and side only
+  char locks[3][10];       // front, side and back
+};
