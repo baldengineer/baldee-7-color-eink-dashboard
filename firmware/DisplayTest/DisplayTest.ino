@@ -2,6 +2,7 @@
 // Confirm a 5 V-compatible driver board before wiring the Uno R4 WiFi.
 // DIN -> D11, CLK -> D13. CS -> D10, DC -> D9, RST -> D8, BUSY -> D7.
 #include <GxEPD2_7C.h>
+#include <r_flash_lp.h>
 
 constexpr uint8_t kCS = 10, kDC = 9, kReset = 8, kBusy = 7;
 constexpr uint16_t kPageRows = 16;
@@ -154,10 +155,32 @@ void waitForPanel() {
   }
 }
 
+// Keep this sketch standalone. Clear only the dashboard's completion block
+// (see HAeInk/RefreshHistory.h). No clock is available to date these frames.
+bool invalidateDashboardHistory() {
+  constexpr uint32_t address = 0x40101c00;
+  static_assert(FLASH_BASE_ADDRESS + FLASH_TOTAL_SIZE == address + 1024 &&
+                FLASH_BLOCK_SIZE == 1024, "Expected Uno R4 data flash geometry");
+  flash_lp_instance_ctrl_t control{};
+  flash_cfg_t config{};
+  config.ipl = config.err_ipl = BSP_IRQ_DISABLED;
+  config.irq = config.err_irq = FSP_INVALID_VECTOR;
+  if (R_FLASH_LP_Open(&control, &config) != FSP_SUCCESS) return false;
+  flash_result_t result;
+  const bool cleared = R_FLASH_LP_Erase(&control, address, 1) == FSP_SUCCESS &&
+      R_FLASH_LP_BlankCheck(&control, address, 1024, &result) == FSP_SUCCESS &&
+      result == FLASH_RESULT_BLANK;
+  return R_FLASH_LP_Close(&control) == FSP_SUCCESS && cleared;
+}
+
 void setup() {
   Serial.begin(115200);
   Serial.println("Uno R4 WiFi / 5.65 F display test");
   waitForPanel();
+  if (!invalidateDashboardHistory()) {
+    Serial.println("STOP: unable to clear dashboard refresh history.");
+    return;
+  }
   display.init(115200, true, 2, false, SPI, SPISettings(2000000, MSBFIRST, SPI_MODE0));
   display.setFullWindow();
   display.setTextWrap(false);

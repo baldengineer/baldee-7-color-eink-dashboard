@@ -11,6 +11,8 @@
 #include "FrameClimate.h"
 #include "Thermo.h"
 #include "Movement.h"
+#include "TapFeedback.h"
+#include "RefreshFlash.h"
 #include "Panel.h"
 #include "arduino_secrets.h"
 
@@ -28,6 +30,10 @@ Diagnostics diagnostics;
 Thermo thermo;
 FrameClimate climate;
 Movement movement;
+TapFeedback feedback;
+RefreshFlash dataFlash;
+history::Log<RefreshFlash> refreshHistory(dataFlash);
+uint32_t savedSleep = 0;
 bool waitingForClock = false;
 
 // On the Renesas Uno core, the heap grows upward and the main stack
@@ -67,6 +73,8 @@ uint32_t queryTime() {
           packet[1] == 0 || packet[1] > 15 ||
           memcmp(packet + 28, &tag, sizeof(tag)) != 0) continue;
       for (int i = 40; i < 44; ++i) epoch = (epoch << 8) | packet[i];
+      // An unset transmit time would wrap into 2036 and grant false credit.
+      if (!epoch && !(packet[44] | packet[45] | packet[46] | packet[47])) continue;
       epoch -= 2208988800UL;  // NTP 1900 epoch to Unix 1970 epoch
       break;
     }
@@ -75,7 +83,7 @@ uint32_t queryTime() {
   return epoch >= kEarliestEpoch ? epoch : 0;
 }
 
-uint32_t epoch = 0, syncedAt = 0;
+uint32_t epoch = 0, syncedAt = 0, queryMs = 0;
 
 uint32_t currentTime() {
   const uint32_t elapsed = millis() - syncedAt;
@@ -83,16 +91,28 @@ uint32_t currentTime() {
   return epoch ? epoch + elapsed / 1000 : 0;
 }
 
-void syncClock() {
+void syncClock(uint32_t maxAgeMs) {
   static uint32_t triedAt = 0;
-  if (currentTime() && millis() - syncedAt < kDayMs / 4) return;
+  if (currentTime() && millis() - syncedAt < maxAgeMs) return;
   if (triedAt && millis() - triedAt < 60000) return;
   triedAt = millis();
   const uint32_t result = queryTime();
   if (result) {
     epoch = result;
     syncedAt = millis();
+    queryMs = syncedAt - triedAt;
     Serial.println("Clock synchronized via NTP");
+    if (savedSleep) {
+      if (result < savedSleep || queryMs > 5000) {
+        Serial.println("Future sleep bound or slow sync. Keeping boot waits.");
+      } else {
+        const uint32_t age = history::safeAge(savedSleep, result);
+        dashboardState.recover(syncedAt, age);
+        Serial.print("Recovered panel rest s>=");
+        Serial.println(age);
+      }
+      savedSleep = 0;
+    }
   } else {
     Serial.println("Clock sync failed, retry in 60 s");
   }
@@ -209,7 +229,7 @@ bool connectBroker() {
     Serial.println("Wi-Fi waiting for DHCP");
     return false;
   }
-  syncClock();
+  syncClock(kDayMs / 4);
   byte mac[6] = {};
   WiFi.macAddress(mac);
   // A failed WiFiS3 query can leave the buffer untouched. Never register a
@@ -243,6 +263,12 @@ bool connectBroker() {
   return true;
 }
 
+void storageFault() {
+  diagnostics.fault = true;
+  diagnostics.pending = true;
+  Serial.println("FAULT display stopped. Unable to verify refresh history.");
+}
+
 void setup() {
   Serial.begin(115200);
   delay(2000);
@@ -251,6 +277,14 @@ void setup() {
   Serial.println(WiFi.firmwareVersion());
   Wire1.begin();  // the Uno R4 WiFi's 3.3 V Qwiic connector
   Wire1.setWireTimeout(10000);
+  if (!feedback.begin()) Serial.println("LED matrix unavailable");
+  switch (dataFlash.begin() ? refreshHistory.load(savedSleep) : history::Status::Error) {
+    case history::Status::Valid: Serial.println("Saved panel time. Awaiting NTP."); break;
+    case history::Status::Empty: Serial.println("No panel history. Using boot waits."); break;
+    case history::Status::Invalid: Serial.println("Invalid panel history. Using boot waits."); break;
+    case history::Status::Incomplete: Serial.println("Undated or interrupted frame. Using boot waits."); break;
+    case history::Status::Error: storageFault(); break;
+  }
   mqtt.setCleanSession(true);
   mqtt.setUsernamePassword(MQTT_USER, MQTT_PASS);
   mqtt.setKeepAliveInterval(120000UL);
@@ -276,7 +310,7 @@ void serviceMqtt() {
   }
 
   bool replay = Serial.available() && Serial.read() == 'r';
-  syncClock();
+  syncClock(kDayMs / 4);
   if (waitingForClock && currentTime()) {
     waitingForClock = false;
     replay = true;
@@ -302,14 +336,16 @@ void serviceThermo(bool drawing) {
 }
 
 void serviceMovement() {
-  switch (movement.poll(millis())) {
+  const Gesture gesture = movement.poll(millis());
+  if (diagnostics.fault) return;
+  switch (gesture) {
     case Gesture::Double:
-      dashboardState.toggleView();
+      if (dashboardState.toggleView(millis())) feedback.pulse();
       Serial.println(dashboardState.view == View::Entries ?
                      "Double tap: entries selected" : "Double tap: dashboard selected");
       break;
     case Gesture::Triple:
-      dashboardState.requestRefresh();
+      if (dashboardState.requestRefresh(millis())) feedback.pulse();
       Serial.println("Triple tap: refresh requested");
       break;
     case Gesture::None: break;
@@ -322,13 +358,22 @@ void servicePanel() {
   dashboardState.tick(now);
   if (previous != dashboardState.mode) Serial.println("STALE no fresh sample for 35 min");
 
-  static uint32_t nextReport = 0;
-  if (now < kGuardMs && now >= nextReport) {
-    Serial.print("Boot guard remaining s=");
-    Serial.println((kGuardMs - now + 999) / 1000);
-    nextReport = now + 30000;
+  static uint32_t lastWait = 0;
+  static bool lastManual = false;
+  const bool manual = dashboardState.manualPending();
+  const uint32_t wait = dashboardState.remainingMs(now);
+  if (!diagnostics.fault && wait && (manual != lastManual || wait > lastWait ||
+                                     lastWait - wait >= 30000)) {
+    Serial.print(manual ? "Tap queued, remaining s=" : "Automatic refresh remaining s=");
+    Serial.println((wait + 999) / 1000);
+    lastWait = wait;
+    lastManual = manual;
   }
+  if (!wait) lastWait = 0;
   const bool drawing = !diagnostics.fault && dashboardState.due(now);
+  // Bound oscillator drift in the saved UTC estimate without polling NTP
+  // continuously. A failed sync never holds the frame for a retry.
+  if (drawing && mqtt.connected()) syncClock(180000);
   serviceThermo(drawing);
   if (!drawing) return;
 
@@ -340,14 +385,25 @@ void servicePanel() {
   Serial.print(mode == Screen::Fresh ? "FRESH" : mode == Screen::Stale ? "STALE" : "WAITING");
   Serial.print(" ts=");
   Serial.println(dashboardState.sample.ts);
+  savedSleep = 0;
+  if (!refreshHistory.startFrame()) {
+    storageFault();
+    return;
+  }
   if (!showFrame(dashboardState.sample, mode, dashboardState.view, climate)) {
     diagnostics.fault = true;
     diagnostics.pending = true;
     Serial.println("FAULT display stopped. Check BUSY, wiring and supply before reset.");
     return;
   }
-  dashboardState.displayed(millis());
-  diagnostics.refreshed(currentTime(), display.epd2.refreshMs);
+  const uint32_t slept = millis();
+  dashboardState.displayed(slept);
+  const uint32_t completed = currentTime();
+  diagnostics.refreshed(completed, display.epd2.refreshMs);
+  const uint32_t bound = history::sleepBound(epoch, slept - syncedAt, queryMs);
+  if (!bound) Serial.println("No reliable sleep time. Next boot uses full waits.");
+  else if (!refreshHistory.complete(bound)) Serial.println("Sleep time write failed. Check data flash.");
+  else Serial.println("Panel sleep time saved.");
   Serial.print("Frame complete ms=");
   Serial.println(millis() - now);
   reportMemory();
