@@ -4,6 +4,17 @@ A USB-powered Arduino Uno R4 WiFi displays Home Assistant data on a 5.65-inch Wa
 
 Home Assistant publishes a JSON snapshot at startup and every 15 minutes. The MQTT broker retains the latest snapshot on `eink/home/v1/snapshot` at QoS 1, so the Uno can catch up after reconnecting. The Uno draws the image in 28 strips of 16 rows, refreshes the panel once, then puts the panel to sleep while staying connected to Wi-Fi.
 
+## Tap controls
+
+Tap controls require a Modulino Movement sensor mounted to the frame. Tap the frame away from the glass, spacing taps about a quarter of a second apart. Pause for half a second after the last tap.
+
+| Gesture | What happens |
+| --- | --- |
+| **Double tap** | Switch between the dashboard and Entry Check. The view stays selected until the next double tap or reset. |
+| **Triple tap** | Refresh the selected view with the latest Home Assistant snapshot and a fresh local reading if Modulino Thermo is connected. This does not request new data from Home Assistant. |
+
+The display ignores single taps and sequences of four or more taps.
+
 ## Set up the dashboard
 
 1. **Wire the display.** Disconnect USB and confirm the Waveshare 5.65-inch (F) driver board supports 5 V before using these connections.
@@ -32,22 +43,19 @@ Home Assistant publishes a JSON snapshot at startup and every 15 minutes. The MQ
 
 ## Reading the screen
 
-**The first refresh takes at least three minutes to start.** This delay also applies after reset. A full update took about 19 seconds on the bench. If the Uno has no verified snapshot, it displays `WAITING FOR DATA`.
+**After a long power outage, the first verified snapshot can draw immediately.** The Uno uses network time and the saved panel sleep time to work out how much of the refresh interval remains. Without reliable timing, the waits start at boot. If no verified snapshot arrives, the previous image stays visible for three minutes before `WAITING FOR DATA` appears, unless you request an earlier redraw by tapping. A full update took about 19 seconds on the bench.
 
 The blue temperature between the date and time is the Thermo reading at the frame. The date and time come from the Home Assistant snapshot. Once that sample is 35 minutes old, the next refresh marks it `STALE` and hides the entry states in both views. The panel keeps its last image even without power. Check Home Assistant directly for current door and lock states.
 
-### Knock controls
-
-Tap the frame away from the glass. Space knocks about a quarter-second apart, then pause for half a second.
-
-| Gesture | Result |
-| --- | --- |
-| Double tap | Switch between the dashboard and Entry Check. The selection lasts until the next double tap or reset. |
-| Triple tap | Redraw the selected view with a new Thermo reading and the latest received Home Assistant snapshot. This does not trigger a new Home Assistant sample. |
-
 Entry Check counts confirmed locked deadbolts and shows the front and side door contacts separately. The back door has no contact. The graph stores the latest frame temperature in each 15-minute interval for six hours. It starts with one point after reset. Gaps indicate missing readings. Humidity is the current relative humidity at the frame.
 
-Requests during the [panel's three-minute rest interval](https://www.waveshare.com/wiki/5.65inch_e-Paper_Module_%28F%29_Manual) wait until the next allowed refresh. Multiple requests share one redraw. Knocks during an active refresh or a blocking network reconnect can be missed. The controls only change the display.
+### Tap timing and feedback
+
+**Double and triple taps can start a refresh 30 seconds after the panel goes to sleep.** Automatic updates wait at least 180 seconds. Both waits restart after every completed frame. The shorter manual interval is a deliberate exception to [Waveshare's recommendation of at least 180 seconds between refreshes](https://www.waveshare.com/wiki/5.65inch_e-Paper_Module_%28F%29_Manual).
+
+After recognizing a double or triple tap, the Uno blinks the whole red LED matrix for one second. **Two slow blinks** mean the command was accepted immediately. **Five fast blinks** mean the panel cannot redraw yet. During the 30-second wait, the request stays queued and runs automatically. A display fault also gives the fast signal, but requires a reset before the panel can respond.
+
+Multiple requests share one redraw with the latest data. Switching back to the displayed view cancels the view change immediately without canceling a triple tap or a pending automatic update. A new gesture restarts the blink pattern. Automatic updates leave the matrix dark. Knocks during a refresh or a blocking reconnect can be missed.
 
 At 115200 baud, look for `Modulino Thermo ready`, `Modulino Movement ready`, and a selection or refresh message after a recognized gesture. Missing modules are retried automatically. For a rigid or heavily damped frame, adjust `threshold` in [Movement.h](firmware/HAeInk/Movement.h) in single steps. A lower value detects lighter knocks.
 
