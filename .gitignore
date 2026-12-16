@@ -1,0 +1,21 @@
+# Arduino IDE and CLI build output
+build/
+*.o
+*.elf
+*.hex
+*.bin
+*.eep
+*.map
+*.uf2
+
+# PlatformIO build output and downloaded dependencies
+.pio/
+
+# Local credentials (keep example headers in Git)
+arduino_secrets.h
+secrets.h
+
+# OS metadata
+.DS_Store
+Thumbs.db
+Desktop.ini
