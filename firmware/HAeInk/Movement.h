@@ -1,24 +1,35 @@
 #pragma once
 
+#ifdef ARDUINO
 #include <Wire.h>
+#endif
 #include "Knocks.h"
 
 // Modulino Movement, LSM6DSOX. Use its tap engine instead of trying to
 // sample a short impact in the comparatively slow Wi-Fi loop.
 class Movement {
  public:
-  Gesture poll(uint32_t now) {
+  bool active() const { return knocks.active(); }
+
+  uint32_t remainingMs(uint32_t now) const {
+    if (!probed) return 0;
+    // TAP_SRC holds one event, not a queue. Keep the idle interval
+    // below the debounce window and resolve subsequent knocks faster.
+    const uint32_t interval = !address ? 30000 : (active() ? 10 : 40);
     const uint32_t elapsed = now - lastPoll;
+    return elapsed < interval ? interval - elapsed : 0;
+  }
+
+  Gesture poll(uint32_t now) {
+    if (remainingMs(now)) return Gesture::None;
+    const uint32_t elapsed = now - lastPoll;
+    lastPoll = now;
     if (!address) {
-      if (probed && elapsed < 30000) return Gesture::None;
-      lastPoll = now;
       if (configure()) Serial.println("Modulino Movement ready");
       else if (!probed) Serial.println("Modulino Movement unavailable");
       probed = true;
       return Gesture::None;
     }
-    if (elapsed < 40) return Gesture::None;
-    lastPoll = now;
     uint8_t source;
     if (!readRegister(0x1c, source)) {  // TAP_SRC clears the latch
       address = 0;
@@ -66,7 +77,8 @@ class Movement {
     // INT1 even though Qwiic carries only I2C. No interrupt wire is needed.
     constexpr uint8_t threshold = 5;  // 62.5 mg/step at +/-2 g, lower is more sensitive
     static const uint8_t settings[][2] = {
-      {0x10, 0x60},       // CTRL1_XL: 417 Hz, +/-2 g
+      {0x11, 0x00},       // CTRL2_G: explicitly power down gyro after a warm reset
+      {0x10, 0x60},       // CTRL1_XL: 417 Hz minimum recommended for taps, +/-2 g
       {0x56, 0x4f},       // TAP_CFG0: all axes, latched, clear on read
       {0x57, threshold},  // TAP_CFG1: X
       {0x58, 0x80 | threshold},  // TAP_CFG2: Y, enable basic interrupts

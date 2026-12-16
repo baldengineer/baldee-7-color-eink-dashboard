@@ -6,12 +6,13 @@
 #include <string.h>
 #include <time.h>
 #include "DashboardState.h"
+#include "PowerConfig.h"
 
 // One MQTT device per Uno. Only the input snapshot is shared by displays.
 struct Diagnostics {
   char id[18];  // eink- followed by the twelve hex digits of the Wi-Fi MAC
   char configTopic[56], stateTopic[56], availabilityTopic[56];
-  static constexpr uint32_t intervalMs = 60000;
+  static constexpr uint32_t intervalMs = power::updateSeconds * 1000UL;
   static constexpr size_t configSize = 2944, stateSize = 256;
 
   void identify(const uint8_t mac[6]) {
@@ -55,7 +56,7 @@ struct Diagnostics {
       component["name"] = entity.name;
       component["device_class"] = entity.deviceClass;
       if (entity.diagnostic) component["entity_category"] = "diagnostic";
-      component["expire_after"] = 3 * intervalMs / 1000;
+      component["expire_after"] = power::expirySeconds;
       if (entity.unit) {
         component["unit_of_measurement"] = entity.unit;
         component["state_class"] = "measurement";

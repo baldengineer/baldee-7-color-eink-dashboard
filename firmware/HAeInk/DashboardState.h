@@ -87,6 +87,23 @@ class DashboardState {
            ((automaticPending || manualPending()) && remainingMs(nowMs) == 0);
   }
 
+  // Include expiry even when nothing is queued. The panel may be the next
+  // wake source if the Movement module is absent and the radio is off.
+  uint32_t nextEventMs(uint32_t nowMs) const {
+    if (due(nowMs)) return 0;
+    uint32_t wait = kDayMs - (nowMs - sleptMs);
+    if (automaticPending || manualPending()) {
+      const uint32_t guard = remainingMs(nowMs);
+      if (guard < wait) wait = guard;
+    }
+    if (mode == Screen::Fresh) {
+      const uint32_t age = nowMs - receivedMs;
+      if (age >= validForMs) return 0;
+      if (validForMs - age < wait) wait = validForMs - age;
+    }
+    return wait;
+  }
+
   void displayed(uint32_t nowMs) {
     sleptMs = nowMs;
     shown = view;

@@ -8,6 +8,87 @@
 #include "../firmware/HAeInk/Knocks.h"
 #include "../firmware/HAeInk/Thermo.h"
 
+// Simulate one latched bit, cleared only when TAP_SRC is read.
+struct {
+  bool present = true;
+  uint8_t address, reg, bytes, registers[256]{};
+  void beginTransmission(uint8_t addr) { address = addr; bytes = 0; }
+  void write(uint8_t data) {
+    if (!bytes++) reg = data;
+    else registers[reg] = data;
+  }
+  int endTransmission(bool = true) { return present && address == 0x6a ? 0 : 2; }
+  int requestFrom(uint8_t addr, int count) {
+    assert(addr == address && count == 1);
+    return 1;
+  }
+  int read() {
+    if (reg == 0x0f) return 0x6c;
+    assert(reg == 0x1c);
+    const auto source = registers[reg];
+    registers[reg] = 0;
+    return source;
+  }
+  void knock() { registers[0x1c] = 0x20; }
+} Wire1;
+struct { void println(const char*) {} } Serial;
+#include "../firmware/HAeInk/Movement.h"
+
+void movementPolling() {
+  constexpr uint32_t start = UINT32_MAX - 200;
+  // Sweep all offsets of a first knock relative to the idle polling
+  // deadline. The subsequent 250 ms knocks cross millis() rollover.
+  for (int taps : {2, 3}) {
+    for (uint32_t first = 1; first <= 40; ++first) {
+      Movement movement;
+      Wire1.registers[0x11] = 0x60;  // another sketch left the gyro on
+      assert(movement.remainingMs(start) == 0);
+      assert(movement.poll(start) == Gesture::None);
+      assert(Wire1.registers[0x11] == 0 && Wire1.registers[0x10] == 0x60);
+      assert(Wire1.registers[0x5e] == 0x40 && (Wire1.registers[0x56] & 1));
+      assert(movement.remainingMs(start) == 40);
+      uint32_t next = first, elapsed = 0;
+      Gesture result = Gesture::None;
+      while (result == Gesture::None && elapsed < 1200) {
+        elapsed += movement.remainingMs(start + elapsed);
+        if (next <= elapsed) {
+          Wire1.knock();
+          next = next < first + 250 * (taps - 1) ? next + 250 : UINT32_MAX;
+        }
+        result = movement.poll(start + elapsed);
+        assert(movement.active() == (result == Gesture::None));
+        assert(movement.remainingMs(start + elapsed) == (movement.active() ? 10U : 40U));
+      }
+      assert(result == (taps == 2 ? Gesture::Double : Gesture::Triple));
+    }
+  }
+
+  Movement movement;
+  Wire1.present = false;
+  assert(movement.poll(start) == Gesture::None && movement.remainingMs(start) == 30000);
+  Wire1.present = true;
+  assert(movement.poll(start + 29999) == Gesture::None);
+  assert(movement.remainingMs(start + 29999) == 1);
+  uint32_t now = start + 30000;
+  assert(movement.poll(now) == Gesture::None && movement.remainingMs(now) == 40);
+  Wire1.knock();
+  assert(movement.poll(now + 39) == Gesture::None && !movement.active());
+  assert(movement.poll(now + 40) == Gesture::None && movement.active());
+  Wire1.knock();
+  assert(movement.poll(now + 290) == Gesture::None && movement.active());
+  // Discard the unfinished gesture and an ambiguous latch after a long
+  // blocking operation. A fresh tap starts a new group.
+  now += 20000;
+  Wire1.knock();
+  assert(movement.poll(now) == Gesture::None && !movement.active());
+  assert(movement.poll(now + 40) == Gesture::None && !movement.active());
+  Wire1.knock();
+  assert(movement.poll(now + 80) == Gesture::None && movement.active());
+  Wire1.present = false;
+  assert(movement.poll(now + 90) == Gesture::None && !movement.active());
+  assert(movement.remainingMs(now + 90) == 30000);
+}
+
 void gestures() {
   Knocks knocks;
   constexpr uint32_t gap = Knocks::gapMs, debounce = Knocks::debounceMs;
@@ -225,6 +306,7 @@ void sensorSamples() {
 
 int main() {
   gestures();
+  movementPolling();
   refreshAndView();
   bootRecovery();
   sampleChanges();

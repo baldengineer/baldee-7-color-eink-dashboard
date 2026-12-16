@@ -1,9 +1,11 @@
-// USB-powered Home Assistant dashboard. Stage arduino_secrets.h outside
-// the repository. The panel wiring and network settings match phases 1 and 2.
+// Home Assistant dashboard. Stage arduino_secrets.h outside the repository.
 #include <WiFiS3.h>
 #include <WiFiUdp.h>
 #include <ArduinoMqttClient.h>
 #include <Wire.h>
+#include "PowerSchedule.h"
+#include "ProcessorPower.h"
+#include "RadioPower.h"
 #include "DashboardState.h"
 #include "Decode.h"
 #include "Diagnostics.h"
@@ -23,8 +25,8 @@ WiFiClient network;
 #endif
 MqttClient mqtt(network);
 constexpr char kTopic[] = "eink/home/v1/snapshot";
-constexpr uint32_t kMaxRetryMs = 300000;
-uint32_t failedMs = 0, retryMs = 0;
+ProcessorPower processor;
+power::Schedule schedule;
 DashboardState dashboardState;
 Diagnostics diagnostics;
 Thermo thermo;
@@ -35,6 +37,8 @@ RefreshFlash dataFlash;
 history::Log<RefreshFlash> refreshHistory(dataFlash);
 uint32_t savedSleep = 0;
 bool waitingForClock = false;
+bool discoveryPending = true;
+uint32_t discoveredAt = 0;
 
 // On the Renesas Uno core, the heap grows upward and the main stack
 // downward. This is a point-in-time gap, not a stack high-water mark.
@@ -65,7 +69,7 @@ uint32_t queryTime() {
       && udp.endPacket()) {
     const uint32_t start = millis();
     while (millis() - start < 2500) {
-      delay(40);
+      processor.sleepFor(40);
       if (udp.parsePacket() < 48 || udp.remotePort() != 123 ||
           !(udp.remoteIP() == server)) continue;
       if (udp.read(packet, sizeof(packet)) != sizeof(packet)) continue;
@@ -85,16 +89,18 @@ uint32_t queryTime() {
 
 uint32_t epoch = 0, syncedAt = 0, queryMs = 0;
 
-uint32_t currentTime() {
-  const uint32_t elapsed = millis() - syncedAt;
+uint32_t utcAt(uint32_t now) {
+  const uint32_t elapsed = now - syncedAt;
   if (elapsed >= kDayMs) epoch = 0;
   return epoch ? epoch + elapsed / 1000 : 0;
 }
 
+uint32_t currentTime() { return utcAt(millis()); }
+
 void syncClock(uint32_t maxAgeMs) {
   static uint32_t triedAt = 0;
   if (currentTime() && millis() - syncedAt < maxAgeMs) return;
-  if (triedAt && millis() - triedAt < 60000) return;
+  if (triedAt && millis() - triedAt < power::clockRetryMs) return;
   triedAt = millis();
   const uint32_t result = queryTime();
   if (result) {
@@ -114,7 +120,7 @@ void syncClock(uint32_t maxAgeMs) {
       savedSleep = 0;
     }
   } else {
-    Serial.println("Clock sync failed, retry in 60 s");
+    Serial.println("Clock sync failed. Will retry while online.");
   }
 }
 
@@ -156,6 +162,7 @@ void receiveSnapshot(int size) {
   }
   const uint32_t now = currentTime();
   const Verdict result = dashboardState.accept(next, now, millis());
+  if (result != Verdict::Future && result != Verdict::Older) schedule.received = true;
   Serial.print("Snapshot ts=");
   Serial.print(next.ts);
   if (now) {
@@ -215,21 +222,9 @@ bool discoverDevice() {
 }
 
 bool connectBroker() {
-  if (WiFi.status() != WL_CONNECTED) {
-    Serial.println("Connecting Wi-Fi");
-    const int status = WiFi.begin(SECRET_SSID, SECRET_PASS);
-    if (status != WL_CONNECTED) {
-      Serial.print("Wi-Fi status=");
-      Serial.println(status);
-      return false;
-    }
-  }
   Serial.println("Wi-Fi connected");
-  if (WiFi.localIP() == IPAddress(0, 0, 0, 0)) {
-    Serial.println("Wi-Fi waiting for DHCP");
-    return false;
-  }
-  syncClock(kDayMs / 4);
+  // Re-anchor to UTC in scheduled windows without waking just for NTP.
+  syncClock(kGuardMs);
   byte mac[6] = {};
   WiFi.macAddress(mac);
   // A failed WiFiS3 query can leave the buffer untouched. Never register a
@@ -247,19 +242,26 @@ bool connectBroker() {
   if (!mqtt.connect(MQTT_HOST, MQTT_PORT)) {
     Serial.print("MQTT connect error=");
     Serial.println(mqtt.connectError());
-    mqtt.stop();
     return false;
   }
-  // Send discovery before subscribing so the snapshot decoder never needs
-  // memory while the larger discovery buffer is on the stack.
-  if (!discoverDevice() || !subscribeSnapshot() ||
+  // Retained discovery survives intentional disconnects. Send it before
+  // subscribing, so the decoder never shares the larger config buffer.
+  if (discoveryPending || millis() - discoveredAt >= kDayMs) {
+    if (!discoverDevice()) {
+      Serial.println("MQTT discovery failed");
+      return false;
+    }
+    discoveryPending = false;
+    discoveredAt = millis();
+  }
+  waitingForClock = false;
+  if (!subscribeSnapshot() ||
       !publish(diagnostics.availabilityTopic, "online", 6, true)) {
-    Serial.println("MQTT discovery or subscription failed");
-    network.stop();  // close without DISCONNECT so the broker sends the will
+    Serial.println("MQTT subscription or availability failed");
     return false;
   }
   diagnostics.pending = true;
-  Serial.println("MQTT connected. Diagnostics registered. Send r to request retained replay.");
+  Serial.println("MQTT connected. Send r to request retained replay.");
   return true;
 }
 
@@ -271,13 +273,19 @@ void storageFault() {
 
 void setup() {
   Serial.begin(115200);
-  delay(2000);
+  if (power::sleepCpu) processor.begin();
+  processor.sleepFor(2000);
   Serial.println("Uno R4 WiFi / HA eInk dashboard");
+  Serial.print("Check-in seconds=");
+  Serial.println(power::updateSeconds);
+  Serial.println(power::windowed ? "Windowed Wi-Fi" : "Continuous Wi-Fi");
+  Serial.println(power::continuousScan ? "Continuous matrix scan" : "Matrix scan during cues");
+  display.epd2.setBusyCallback([](const void*) { processor.sleepFor(1); });
   Serial.print("Wi-Fi bridge firmware: ");
   Serial.println(WiFi.firmwareVersion());
   Wire1.begin();  // the Uno R4 WiFi's 3.3 V Qwiic connector
   Wire1.setWireTimeout(10000);
-  if (!feedback.begin()) Serial.println("LED matrix unavailable");
+  if (!feedback.begin(power::continuousScan)) Serial.println("LED matrix unavailable");
   switch (dataFlash.begin() ? refreshHistory.load(savedSleep) : history::Status::Error) {
     case history::Status::Valid: Serial.println("Saved panel time. Awaiting NTP."); break;
     case history::Status::Empty: Serial.println("No panel history. Using boot waits."); break;
@@ -292,38 +300,11 @@ void setup() {
   mqtt.onMessage(receiveSnapshot);
 }
 
-void scheduleRetry() {
-  failedMs = millis();
-  retryMs = retryMs ? retryMs * 2 : 5000;
-  if (retryMs > kMaxRetryMs) retryMs = kMaxRetryMs;
-  Serial.print("Retry in seconds: ");
-  Serial.println(retryMs / 1000);
-}
-
-void serviceMqtt() {
-  if (!mqtt.connected()) {
-    if (millis() - failedMs < retryMs) return;
-    if (!connectBroker()) {
-      scheduleRetry();
-      return;
-    }
-  }
-
-  bool replay = Serial.available() && Serial.read() == 'r';
-  syncClock(kDayMs / 4);
-  if (waitingForClock && currentTime()) {
-    waitingForClock = false;
-    replay = true;
-  }
-  if (replay && !subscribeSnapshot()) return;
-  mqtt.poll();
-}
-
+uint32_t lastThermo = 0;
 void serviceThermo(bool drawing) {
   static bool sampled = false;
-  static uint32_t last = 0;
-  const uint32_t age = millis() - last;
-  if (sampled && age < (drawing ? 1000UL : 60000UL)) return;
+  const uint32_t age = millis() - lastThermo;
+  if (sampled && age < (drawing ? 1000UL : power::thermoMs)) return;
   float celsius = NAN, humidity = NAN;
   const bool ok = thermo.read(celsius, humidity);
   if (!sampled || ok != isfinite(climate.celsius)) {
@@ -331,8 +312,8 @@ void serviceThermo(bool drawing) {
     diagnostics.pending = true;
   }
   sampled = true;
-  last = millis();
-  climate.record(last, celsius, humidity);
+  lastThermo = millis();
+  climate.record(lastThermo, celsius, humidity);
 }
 
 void serviceMovement() {
@@ -351,7 +332,7 @@ void serviceMovement() {
                       "Double tap: entries selected" : "Double tap: dashboard selected");
 }
 
-void servicePanel() {
+void servicePanel(bool canStart) {
   const uint32_t now = millis();
   const Screen previous = dashboardState.mode;
   dashboardState.tick(now);
@@ -369,12 +350,13 @@ void servicePanel() {
     lastManual = manual;
   }
   if (!wait) lastWait = 0;
-  const bool drawing = !diagnostics.fault && dashboardState.due(now);
+  const bool drawing = canStart && !diagnostics.fault && dashboardState.due(now);
   // Bound oscillator drift in the saved UTC estimate without polling NTP
   // continuously. A failed sync never holds the frame for a retry.
-  if (drawing && mqtt.connected()) syncClock(180000);
-  serviceThermo(drawing);
+  if (drawing && !power::windowed && schedule.phase == power::Phase::Receiving)
+    syncClock(kGuardMs);
   if (!drawing) return;
+  serviceThermo(true);
 
   // All 28 pages use the same local readings and Home Assistant sample.
   dashboardState.tick(millis());
@@ -408,10 +390,10 @@ void servicePanel() {
   reportMemory();
 }
 
-void serviceDiagnostics() {
+bool serviceDiagnostics() {
   const uint32_t now = millis();
   diagnostics.tick(now, dashboardState.mode);
-  if (!diagnostics.due(now) || !mqtt.connected()) return;
+  if (!diagnostics.due(now)) return true;
   float temperature;
   if (!readMcuTemperature(temperature)) temperature = NAN;
   char payload[Diagnostics::stateSize];
@@ -421,20 +403,137 @@ void serviceDiagnostics() {
   // Keep telemetry outside that callback and never retain live readings.
   if (!publish(diagnostics.stateTopic, payload, size, false)) {
     Serial.println("MQTT diagnostics failed, reconnecting");
-    network.stop();
-    scheduleRetry();
-    return;
+    return false;
   }
-  retryMs = 0;  // both subscription and telemetry succeeded
   diagnostics.pending = false;
   diagnostics.publishedMs = now;
   Serial.println("Diagnostics sent");
+  return true;
+}
+
+void stopRadio() {
+  if (power::windowed) {
+    Serial.println(radio::powerDown() ? "Wi-Fi mode 0 confirmed" :
+                                       "Wi-Fi shutdown unconfirmed");
+  }
+}
+
+void networkFailure() {
+  // Close even an incompletely opened socket. No MQTT DISCONNECT on a
+  // failed session, so the broker can publish the offline will.
+  network.stop();
+  stopRadio();
+  discoveryPending = true;
+  schedule.failure(millis());
+  Serial.print("Network retry ms=");
+  Serial.println(schedule.waitMs(millis()));
+}
+
+void serviceNetwork(bool hold, bool manualDue) {
+  using power::Phase;
+  if (Serial.available() && Serial.read() == 'r') schedule.replay = true;
+  const uint32_t now = millis();
+  if (!schedule.canRun(now, hold, manualDue)) return;
+
+  switch (schedule.phase) {
+    case Phase::Idle:
+    case Phase::Backoff:
+      schedule.join(now);
+      Serial.println("Connecting Wi-Fi");
+      if (power::windowed || !radio::ready()) radio::start(SECRET_SSID, SECRET_PASS);
+      schedule.checkAgain(millis());
+      return;
+
+    case Phase::Joining:
+      if (power::windowed && manualDue) {
+        // A gesture during association can draw the cached snapshot now.
+        stopRadio();
+        schedule.interruptJoin(millis());
+        return;
+      }
+      if (!radio::ready()) {
+        if (schedule.joinExpired(millis())) networkFailure();
+        else schedule.checkAgain(millis());
+        return;
+      }
+      schedule.replay = false;  // a new subscription always requests replay
+      if (!connectBroker()) return networkFailure();
+      schedule.subscribed(millis());
+      break;
+
+    case Phase::Receiving:
+      if (!mqtt.connected()) return networkFailure();
+      if (!power::windowed) {
+        syncClock(kDayMs / 4);
+        if (waitingForClock && currentTime()) {
+          waitingForClock = false;
+          schedule.replay = true;
+        }
+      }
+      if (schedule.replay) {
+        schedule.replay = false;
+        schedule.received = false;
+        if (!subscribeSnapshot()) return networkFailure();
+        schedule.subscribed(millis());
+      }
+      break;
+
+    case Phase::Disconnecting: {
+      stopRadio();
+      const uint32_t stopped = millis();
+      schedule.sleep(stopped, utcAt(stopped), (stopped - syncedAt) % 1000,
+                     dashboardState.sample.ts);
+      Serial.print("Next window ms=");
+      Serial.println(schedule.waitMs(stopped));
+      return;
+    }
+  }
+
+  mqtt.poll();
+  if (!mqtt.connected()) return networkFailure();
+  if (power::windowed && schedule.waitForSnapshot(millis(), currentTime(),
+                                                 dashboardState.sample.ts, manualDue)) return;
+  dashboardState.tick(millis());
+  if (!serviceDiagnostics()) return networkFailure();
+  schedule.success();  // both subscription and telemetry succeeded
+  if (power::windowed) {
+    mqtt.stop();  // DISCONNECT suppresses the will during intentional sleep
+    schedule.disconnect(millis());
+  } else {
+    schedule.checkAgain(millis());
+  }
 }
 
 void loop() {
+  static bool warned = false;
+  if (power::sleepCpu && !processor.available() && !warned) {
+    Serial.println("RA4M1 sleep unavailable. Using active delays.");
+    warned = true;
+  }
   serviceMovement();
-  serviceMqtt();
-  servicePanel();  // also runs while offline or waiting for a reconnect
-  serviceDiagnostics();
-  delay(30);
+  const uint32_t now = millis();
+  // Give an in-progress knock group time to finish before starting a
+  // blocking operation. Bound this deferral even on a vibrating frame.
+  static uint32_t quietAt = 0;
+  if (!movement.active()) quietAt = now;
+  const bool hold = movement.active() && now - quietAt < 1600;
+  const bool manualDue = !diagnostics.fault && dashboardState.manualPending() &&
+                         dashboardState.due(now);
+  currentTime();  // expire the sync even during long network outages
+  diagnostics.tick(now, dashboardState.mode);
+  if (!hold) serviceThermo(false);
+  serviceNetwork(hold, manualDue);
+  // Finish the short communication window before the long panel cycle.
+  const bool panelAllowed = schedule.offline() || !power::windowed;
+  servicePanel(!hold && panelAllowed);
+
+  const uint32_t end = millis();
+  uint32_t wait = power::earlier(movement.remainingMs(end), 1000);  // serial replay
+  if (!hold) {
+    wait = power::earlier(wait, schedule.waitMs(end));
+    wait = power::earlier(wait, power::remaining(end, lastThermo, power::thermoMs));
+    if (!diagnostics.fault && panelAllowed)
+      wait = power::earlier(wait, dashboardState.nextEventMs(end));
+  }
+  processor.sleepFor(wait);
 }

@@ -1,0 +1,39 @@
+#pragma once
+
+#include <stdint.h>
+
+// Bench settings. Change 60 to 900 for quarter-hour deployment.
+// These can also be set with compiler.cpp.extra_flags=-D...
+#ifndef HA_EINK_UPDATE_SECONDS
+#define HA_EINK_UPDATE_SECONDS 60
+#endif
+#ifndef HA_EINK_ALWAYS_AWAKE
+#define HA_EINK_ALWAYS_AWAKE 0
+#endif
+#ifndef HA_EINK_SLEEP_CPU
+#define HA_EINK_SLEEP_CPU (!HA_EINK_ALWAYS_AWAKE)
+#endif
+#ifndef HA_EINK_WINDOWED_WIFI
+#define HA_EINK_WINDOWED_WIFI (!HA_EINK_ALWAYS_AWAKE)
+#endif
+#ifndef HA_EINK_CONTINUOUS_SCAN
+#define HA_EINK_CONTINUOUS_SCAN HA_EINK_ALWAYS_AWAKE
+#endif
+
+namespace power {
+constexpr bool sleepCpu = HA_EINK_SLEEP_CPU;
+constexpr bool windowed = HA_EINK_WINDOWED_WIFI;
+constexpr bool continuousScan = HA_EINK_CONTINUOUS_SCAN;
+constexpr uint32_t updateSeconds = HA_EINK_UPDATE_SECONDS;
+constexpr uint32_t expirySeconds = 3 * updateSeconds;
+constexpr uint32_t publishSeconds = 900;  // existing HA automation
+constexpr uint32_t offsetSeconds = 8;     // forecast lookup and MQTT delivery
+constexpr uint32_t clockRetryMs = 60000;
+constexpr uint32_t joinMs = 12000, receiveMs = 4000, disconnectMs = 200;
+constexpr uint32_t maxRetryMs = 300000;
+constexpr uint32_t thermoMs = 60000;
+static_assert(updateSeconds >= 60 && publishSeconds % updateSeconds == 0,
+              "Choose a check-in interval of at least a minute dividing 900 s");
+static_assert(offsetSeconds < updateSeconds && expirySeconds > updateSeconds,
+              "Check the MQTT timing settings");
+}  // namespace power

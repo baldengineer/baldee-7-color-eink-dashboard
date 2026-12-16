@@ -1,8 +1,10 @@
 # BaldEE 7-Color eInk Dashboard
 
-A USB-powered Arduino Uno R4 WiFi displays Home Assistant data on a 5.65-inch Waveshare seven-color e-paper module. The dashboard shows weather, room readings, and separate door and deadbolt states. Optional Modulino sensors add local temperature and humidity, a temperature graph, and knock controls for switching views and refreshing.
+An Arduino Uno R4 WiFi displays Home Assistant data on a 5.65-inch Waveshare seven-color e-paper module. The dashboard shows weather, room readings, and separate door and deadbolt states. Optional Modulino sensors add local temperature and humidity, a temperature graph, and knock controls for switching views and refreshing.
 
-Home Assistant publishes a JSON snapshot at startup and every 15 minutes. The MQTT broker retains the latest snapshot on `eink/home/v1/snapshot` at QoS 1, so the Uno can catch up after reconnecting. The Uno draws the image in 28 strips of 16 rows, refreshes the panel once, then puts the panel to sleep while staying connected to Wi-Fi.
+Home Assistant publishes a JSON snapshot at startup and every 15 minutes. The MQTT broker retains the latest snapshot on `eink/home/v1/snapshot` at QoS 1. The Uno checks in **once a minute** during testing. It requests Wi-Fi shutdown between check-ins and sleeps between local tasks. A new snapshot queues one refresh in 28 strips of 16 rows, followed by panel hibernation.
+
+See [power management](POWER.md) to switch to 15-minute check-ins or always-awake operation. The [power budget and measurement guide](POWER-BUDGET.md) covers the ESP32-S3 bridge, which stays awake for USB even when Wi-Fi is off.
 
 ## Tap controls
 
@@ -80,11 +82,11 @@ The board uses its existing MQTT client ID (`eink-` plus 12 hex digits from its 
 
 | Topic | Behavior |
 | --- | --- |
-| `homeassistant/device/<id>/config` | Retained device discovery on every connection |
+| `homeassistant/device/<id>/config` | Retained device discovery at startup, after network failures and daily |
 | `eink/home/v1/<id>/availability` | Retained `online` and an `offline` last will for broken connections |
-| `eink/home/v1/<id>/diagnostics` | Live JSON on connection, once per minute, and on refresh, data status change or fault |
+| `eink/home/v1/<id>/diagnostics` | Live JSON at each check-in, including any refresh, status change or fault since the last window |
 
-Home Assistant marks the entities unavailable on an offline message or after three minutes without telemetry. Live readings are never retained. After Home Assistant restarts, allow a minute for the next heartbeat.
+The Uno disconnects gracefully for intentional sleep. Home Assistant marks the entities unavailable on an offline message or after three missed check-in intervals (three minutes by default). Live readings are never retained. After Home Assistant restarts, allow until the next check-in for readings.
 
 ## Testing and troubleshooting
 

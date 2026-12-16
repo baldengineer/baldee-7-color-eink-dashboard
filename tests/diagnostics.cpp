@@ -53,7 +53,7 @@ int main() {
     } else {
       assert(entity["entity_category"] == "diagnostic");
     }
-    assert(entity["expire_after"] == 180);
+    assert(entity["expire_after"] == power::expirySeconds);
     const bool binary = key == "stale" || key == "fault";
     assert(entity["platform"] == (binary ? "binary_sensor" : "sensor"));
   }
@@ -63,7 +63,7 @@ int main() {
   assert(state["fault"] == "OFF");
   d.publishedMs = 100;
   d.pending = false;
-  assert(!d.due(60099) && d.due(60100));
+  assert(!d.due(99 + Diagnostics::intervalMs) && d.due(100 + Diagnostics::intervalMs));
   d.tick(kStaleSeconds * 1000, Screen::Waiting);
   read();
   assert(state["stale"] == "ON");
@@ -96,7 +96,8 @@ int main() {
   d.publishedMs = UINT32_MAX - 100;
   d.pending = false;
   d.tick(59900, Screen::Stale);
-  assert(d.due(59900));
+  assert(d.due(59900) == (Diagnostics::intervalMs <= 60001));
+  assert(d.due(d.publishedMs + Diagnostics::intervalMs));
   read(100.7f, -127, -39.8f, 99.9f);
   assert(state["uptime_s"] == 4295027);
 

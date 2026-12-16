@@ -26,6 +26,7 @@ class Knocks {
   }
 
   void reset() { count = 0; }
+  bool active() const { return count != 0; }
 
  private:
   uint32_t last = 0;
