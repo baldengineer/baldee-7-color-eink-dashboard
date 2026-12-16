@@ -31,7 +31,7 @@ Find **eInk Dashboard HUZZAH32** under **Settings → Devices & services → MQT
 | `sensor.eink_dashboard_frame_humidity` | `humidity` | Compare local relative humidity |
 | — | `battery_v` | Feather only. Check **Battery voltage** in volts against a meter across BAT and GND during check-in |
 | `sensor.eink_dashboard_wi_fi_signal` | `rssi` | Check reception in the intended location |
-| `sensor.eink_dashboard_uptime` | `uptime_s` | Should increase across light sleep |
+| `sensor.eink_dashboard_uptime` | `uptime_s` | Should increase across deep and light sleep |
 | `sensor.eink_dashboard_free_memory` | `free_bytes` | Label as Free heap. Establish a new baseline before setting thresholds |
 | `sensor.eink_dashboard_last_display_refresh` | `last_refresh` | Check after a successful frame and the next check-in |
 | `sensor.eink_dashboard_refresh_duration` | `refresh_ms` | Compare the panel refresh step in milliseconds |
@@ -46,7 +46,7 @@ Absent Thermo readings and initial refresh metrics can be unknown. The first sna
 ## 3. Check reporting and deployment timing
 
 - Confirm the two clients can connect without evicting each other. A retained duplicate should leave the panel asleep. Verify a later quarter-hour publication produces a new frame.
-- Test a tap between network windows. Movement's INT1 wakes the Feather locally from light sleep. Check that uptime continues across the wake and that the next scheduled diagnostics message reflects any completed redraw. Thermo still samples every minute. Neither tap wake nor local sampling requires a Home Assistant automation.
+- Test a double tap between network windows. Movement's INT1 wakes the Feather from [deep sleep](../HUZZAH32.md#sleep-and-persistence) and the view changes using cached data. Check that uptime continues and the next scheduled diagnostics message reflects any completed redraw. At 900 seconds, verify minute-by-minute local Thermo wakes leave the MQTT schedule intact. Neither wake source requires a Home Assistant automation.
 - Intentional disconnect leaves retained availability online. With the Feather powered off, check that its [sensors](https://www.home-assistant.io/integrations/sensor.mqtt/) and [binary sensors](https://www.home-assistant.io/integrations/binary_sensor.mqtt/) expire after three missed intervals and recover on reconnect. The Uno should remain independent. Expiry tracks loss of diagnostics, while Data stale tracks the age of the shared snapshot.
 - After bench testing, set only the Feather's check-in period to 900 seconds if desired. Confirm discovery updates `expire_after` from 180 to 2700 seconds. Keep the publisher at 15 minutes. After a Home Assistant restart the next check-in restores live readings.
 

@@ -27,7 +27,29 @@ inline int32_t freeMemory() { return ESP.getFreeHeap(); }
 // No calibrated die temperature. Diagnostics omits this field on HUZZAH32.
 inline bool readMcuTemperature(float&) { return false; }
 
+// CS and RST are RTC-capable pins. Keep the hibernating panel deselected
+// through deep sleep and restore the high levels before releasing the pads.
+inline void releasePanelPins() {
+  for (auto pin : {gpio_num_t(kCS), gpio_num_t(kReset)}) {
+    gpio_set_level(pin, 1);
+    pinMode(pin, OUTPUT);
+    rtc_gpio_hold_dis(pin);
+  }
+}
+
+inline bool holdPanelPins() {
+  return rtc_gpio_hold_en(gpio_num_t(kCS)) == ESP_OK &&
+         rtc_gpio_hold_en(gpio_num_t(kReset)) == ESP_OK;
+}
+
+inline uint64_t rtcMillis() {
+  timeval t{};
+  if (gettimeofday(&t, nullptr) != 0 || t.tv_sec < 0) return 0;
+  return uint64_t(t.tv_sec) * 1000 + t.tv_usec / 1000;
+}
+
 inline void beginBoard() {
+  releasePanelPins();
   Serial.println("Adafruit HUZZAH32 / HA eInk dashboard");
   Wire.begin();
   Wire.setTimeOut(10);  // milliseconds

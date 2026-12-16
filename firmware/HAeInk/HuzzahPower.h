@@ -4,6 +4,7 @@
 #include <WiFi.h>
 #include <esp_sleep.h>
 #include <driver/gpio.h>
+#include <driver/rtc_io.h>
 #endif
 
 namespace radio {
@@ -27,6 +28,8 @@ inline bool powerDown() {
 namespace tapWake {
 constexpr auto pin = GPIO_NUM_25;  // A1 on the original HUZZAH32
 inline bool begin() {
+  // EXT0 leaves the pad in RTC mode even if the timer won the race.
+  if (rtc_gpio_deinit(pin) != ESP_OK) return false;
   pinMode(pin, INPUT_PULLDOWN);
   // The IMU holds INT1 high until TAP_SRC is read. Level wake covers a
   // tap between sampling the pin in loop() and actually entering sleep.
@@ -41,6 +44,21 @@ class ProcessorPower {
  public:
   void begin() { enabled = true; }
   bool available() const { return enabled; }
+
+  // Returns only when arming fails or sleep is rejected. Do not force a
+  // reset if the IMU latches a tap between checking the pin and sleeping.
+  void tryDeepSleep(uint32_t ms, bool listen) {
+    if (!enabled || WiFi.getMode() != WIFI_OFF || (listen && tapWake::asserted()) ||
+        esp_sleep_enable_timer_wakeup(uint64_t(ms) * 1000) != ESP_OK) return;
+    if (listen && (rtc_gpio_pullup_dis(tapWake::pin) != ESP_OK ||
+                   rtc_gpio_pulldown_en(tapWake::pin) != ESP_OK ||
+                   esp_sleep_enable_ext0_wakeup(tapWake::pin, 1) != ESP_OK)) return;
+    esp_deep_sleep_try_to_start();
+    if (listen) {
+      esp_sleep_disable_wakeup_source(ESP_SLEEP_WAKEUP_EXT0);
+      tapWake::begin();
+    }
+  }
 
   void sleepFor(uint32_t ms, bool listen = false) {
     if (!ms) return;

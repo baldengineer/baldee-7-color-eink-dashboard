@@ -14,6 +14,10 @@
 #ifndef HA_EINK_USE_INT1
 #define HA_EINK_USE_INT1 1
 #endif
+// HUZZAH32 only. Keep light sleep for short waits and polling.
+#ifndef HA_EINK_DEEP_SLEEP
+#define HA_EINK_DEEP_SLEEP 1
+#endif
 #ifndef HA_EINK_SLEEP_CPU
 #define HA_EINK_SLEEP_CPU (!HA_EINK_ALWAYS_AWAKE)
 #endif

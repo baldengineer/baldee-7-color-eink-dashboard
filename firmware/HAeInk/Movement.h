@@ -12,6 +12,22 @@ class Movement {
   bool waitingForInterrupt() const { return interruptHigh && address && !active(); }
   bool active() const { return knocks.active(); }
 
+  // During deep sleep the IMU stays powered. Resume the idle probe/health
+  // deadline and address, never a function pointer or an unfinished group.
+  // This lets poll() read the latched TAP_SRC before configure() can clear it.
+  struct Idle {
+    uint32_t lastPoll;
+    uint8_t address;
+    bool interruptEnabled;
+  };
+  Idle idle() const { return {lastPoll, address, interruptHigh != nullptr}; }
+  void resume(const Idle& saved) {
+    lastPoll = saved.lastPoll;
+    address = saved.address;
+    probed = true;
+    if (!saved.interruptEnabled) interruptHigh = nullptr;
+  }
+
   uint32_t remainingMs(uint32_t now) const {
     if (!probed) return 0;
     if (waitingForInterrupt() && interruptHigh()) return 0;

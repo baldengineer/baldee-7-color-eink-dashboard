@@ -13,28 +13,34 @@ SET_LOOP_TASK_STACK_SIZE(16384);  // discovery buffer plus TLS call stack
 #endif
 #include <WiFiUdp.h>
 #include <ArduinoMqttClient.h>
-#include "DashboardState.h"
+#include "DashboardSession.h"
 #include "Decode.h"
-#include "Diagnostics.h"
-#include "FrameClimate.h"
 #include "Thermo.h"
 #include "Movement.h"
 #include "Panel.h"
+#if defined(ARDUINO_FEATHER_ESP32)
+#include "HuzzahSleep.h"
+RTC_DATA_ATTR deepSleep::Checkpoint checkpoint;
+bool allowDeepSleep = deepSleep::enabled;
+#endif
 
 MqttClient mqtt(network);
 constexpr char kTopic[] = "eink/home/v1/snapshot";
 ProcessorPower processor;
-power::Schedule schedule;
-DashboardState dashboardState;
-Diagnostics diagnostics;
+DashboardSession session;
+auto& schedule = session.schedule;
+auto& dashboardState = session.dashboard;
+auto& diagnostics = session.diagnostics;
+auto& climate = session.climate;
 Thermo thermo;
-FrameClimate climate;
 Movement movement;
 TapFeedback feedback;
-uint32_t savedSleep = 0;
 bool waitingForClock = false;
-bool discoveryPending = true;
-uint32_t discoveredAt = 0;
+
+// The ESP timer restarts at zero on deep wake. Only the session clock
+// spans boots. Peripheral timeouts and LED pulses still use local millis().
+uint32_t bootOffset = 0;
+uint32_t sessionMs() { return bootOffset + millis(); }
 
 void reportMemory() {
   Serial.print(kMemoryLabel);
@@ -81,37 +87,34 @@ uint32_t queryTime() {
   return epoch >= kEarliestEpoch ? epoch : 0;
 }
 
-uint32_t epoch = 0, syncedAt = 0, queryMs = 0;
-
 uint32_t utcAt(uint32_t now) {
-  const uint32_t elapsed = now - syncedAt;
-  if (elapsed >= kDayMs) epoch = 0;
-  return epoch ? epoch + elapsed / 1000 : 0;
+  const uint32_t elapsed = now - session.syncedAt;
+  if (elapsed >= kDayMs) session.epoch = 0;
+  return session.epoch ? session.epoch + elapsed / 1000 : 0;
 }
 
-uint32_t currentTime() { return utcAt(millis()); }
+uint32_t currentTime() { return utcAt(sessionMs()); }
 
 void syncClock(uint32_t maxAgeMs) {
-  static uint32_t triedAt = 0;
-  if (currentTime() && millis() - syncedAt < maxAgeMs) return;
-  if (triedAt && millis() - triedAt < power::clockRetryMs) return;
-  triedAt = millis();
+  if (currentTime() && sessionMs() - session.syncedAt < maxAgeMs) return;
+  if (session.triedAt && sessionMs() - session.triedAt < power::clockRetryMs) return;
+  session.triedAt = sessionMs();
   const uint32_t result = queryTime();
   if (result) {
-    epoch = result;
-    syncedAt = millis();
-    queryMs = syncedAt - triedAt;
+    session.epoch = result;
+    session.syncedAt = sessionMs();
+    session.queryMs = session.syncedAt - session.triedAt;
     Serial.println("Clock synchronized via NTP");
-    if (savedSleep) {
-      if (result < savedSleep || queryMs > 5000) {
+    if (session.savedSleep) {
+      if (result < session.savedSleep || session.queryMs > 5000) {
         Serial.println("Future sleep bound or slow sync. Keeping boot waits.");
       } else {
-        const uint32_t age = history::safeAge(savedSleep, result);
-        dashboardState.recover(syncedAt, age);
+        const uint32_t age = history::safeAge(session.savedSleep, result);
+        dashboardState.recover(session.syncedAt, age);
         Serial.print("Recovered panel rest s>=");
         Serial.println(age);
       }
-      savedSleep = 0;
+      session.savedSleep = 0;
     }
   } else {
     Serial.println("Clock sync failed. Will retry while online.");
@@ -155,7 +158,7 @@ void receiveSnapshot(int size) {
     return;
   }
   const uint32_t now = currentTime();
-  const Verdict result = dashboardState.accept(next, now, millis());
+  const Verdict result = dashboardState.accept(next, now, sessionMs());
   if (result != Verdict::Future && result != Verdict::Older) schedule.received = true;
   Serial.print("Snapshot ts=");
   Serial.print(next.ts);
@@ -248,13 +251,13 @@ bool connectBroker() {
   }
   // Retained discovery survives intentional disconnects. Send it before
   // subscribing, so the decoder never shares the larger config buffer.
-  if (discoveryPending || millis() - discoveredAt >= kDayMs) {
+  if (session.discoveryPending || sessionMs() - session.discoveredAt >= kDayMs) {
     if (!discoverDevice()) {
       Serial.println("MQTT discovery failed");
       return false;
     }
-    discoveryPending = false;
-    discoveredAt = millis();
+    session.discoveryPending = false;
+    session.discoveredAt = sessionMs();
   }
   waitingForClock = false;
   if (!subscribeSnapshot() ||
@@ -276,7 +279,14 @@ void storageFault() {
 void setup() {
   Serial.begin(115200);
   if (power::sleepCpu) processor.begin();
+  bool resumed = false;
+#if defined(ARDUINO_FEATHER_ESP32)
+  const auto cause = esp_sleep_get_wakeup_cause();
+  const bool deepWake = cause == ESP_SLEEP_WAKEUP_TIMER || cause == ESP_SLEEP_WAKEUP_EXT0;
+  if (!deepWake) processor.sleepFor(2000);
+#else
   processor.sleepFor(2000);
+#endif
   beginBoard();
 #if defined(ARDUINO_FEATHER_ESP32) && HA_EINK_USE_INT1
   if (tapWake::begin()) {
@@ -286,17 +296,36 @@ void setup() {
     Serial.println("Movement INT1 unavailable. Falling back to polling.");
   }
 #endif
+#if defined(ARDUINO_FEATHER_ESP32)
+  if (deepWake) {
+    const bool timer = cause == ESP_SLEEP_WAKEUP_TIMER;
+    resumed = checkpoint.restore(session, movement, bootOffset, millis(), rtcMillis(), timer);
+    if (resumed) Serial.println(timer ? "Deep wake: timer" : "Deep wake: INT1");
+    else {
+      allowDeepSleep = false;
+      Serial.println("Invalid sleep state. Using cold recovery and light sleep.");
+    }
+  }
+#endif
   Serial.print("Check-in seconds=");
   Serial.println(power::updateSeconds);
   Serial.println(power::windowed ? "Windowed Wi-Fi" : "Continuous Wi-Fi");
   display.epd2.setBusyCallback([](const void*) { processor.sleepFor(1); });
   if (!feedback.begin(power::continuousScan)) Serial.println("Tap feedback unavailable");
-  switch (loadHistory(savedSleep)) {
-    case history::Status::Valid: Serial.println("Saved panel time. Awaiting NTP."); break;
-    case history::Status::Empty: Serial.println("No panel history. Using boot waits."); break;
-    case history::Status::Invalid: Serial.println("Invalid panel history. Using boot waits."); break;
-    case history::Status::Incomplete: Serial.println("Undated or interrupted frame. Using boot waits."); break;
-    case history::Status::Error: storageFault(); break;
+  // Reopen the NVS history for future frame markers, but never apply boot
+  // credit again on a valid resume. Preserve a pending cold-start NTP check.
+  uint32_t bound = 0;
+  const auto status = loadHistory(bound);
+  if (resumed && status == history::Status::Error) storageFault();
+  if (!resumed) {
+    session.savedSleep = bound;
+    switch (status) {
+      case history::Status::Valid: Serial.println("Saved panel time. Awaiting NTP."); break;
+      case history::Status::Empty: Serial.println("No panel history. Using boot waits."); break;
+      case history::Status::Invalid: Serial.println("Invalid panel history. Using boot waits."); break;
+      case history::Status::Incomplete: Serial.println("Undated or interrupted frame. Using boot waits."); break;
+      case history::Status::Error: storageFault(); break;
+    }
   }
   mqtt.setCleanSession(true);
   mqtt.setUsernamePassword(MQTT_USER, MQTT_PASS);
@@ -305,30 +334,28 @@ void setup() {
   mqtt.onMessage(receiveSnapshot);
 }
 
-uint32_t lastThermo = 0;
 void serviceThermo(bool drawing) {
-  static bool sampled = false;
-  const uint32_t age = millis() - lastThermo;
-  if (sampled && age < (drawing ? 1000UL : power::thermoMs)) return;
+  const uint32_t age = sessionMs() - session.lastThermo;
+  if (session.thermoSampled && age < (drawing ? 1000UL : power::thermoMs)) return;
   float celsius = NAN, humidity = NAN;
   const bool ok = thermo.read(celsius, humidity);
-  if (!sampled || ok != isfinite(climate.celsius)) {
+  if (!session.thermoSampled || ok != isfinite(climate.celsius)) {
     Serial.println(ok ? "Modulino Thermo ready" : "Modulino Thermo unavailable");
     diagnostics.pending = true;
   }
-  sampled = true;
-  lastThermo = millis();
-  climate.record(lastThermo, celsius, humidity);
+  session.thermoSampled = true;
+  session.lastThermo = sessionMs();
+  climate.record(session.lastThermo, celsius, humidity);
 }
 
 void serviceMovement() {
-  const Gesture gesture = movement.poll(millis());
+  const Gesture gesture = movement.poll(sessionMs());
   if (gesture == Gesture::None) return;
   if (diagnostics.fault) {
     feedback.blink(TapFeedback::Cue::Wait);
     return;
   }
-  const uint32_t now = millis();
+  const uint32_t now = sessionMs();
   const bool deferred = gesture == Gesture::Double ? dashboardState.toggleView(now)
                                                   : dashboardState.requestRefresh(now);
   feedback.blink(deferred ? TapFeedback::Cue::Wait : TapFeedback::Cue::Ready);
@@ -338,7 +365,7 @@ void serviceMovement() {
 }
 
 void servicePanel(bool canStart) {
-  const uint32_t now = millis();
+  const uint32_t now = sessionMs();
   const Screen previous = dashboardState.mode;
   dashboardState.tick(now);
   if (previous != dashboardState.mode) Serial.println("STALE no fresh sample for 35 min");
@@ -364,14 +391,14 @@ void servicePanel(bool canStart) {
   serviceThermo(true);
 
   // All 28 pages use the same local readings and Home Assistant sample.
-  dashboardState.tick(millis());
+  dashboardState.tick(sessionMs());
   const Screen mode = dashboardState.mode;
   Serial.println(dashboardState.view == View::Entries ? "View entries" : "View dashboard");
   Serial.print("Frame ");
   Serial.print(mode == Screen::Fresh ? "FRESH" : mode == Screen::Stale ? "STALE" : "WAITING");
   Serial.print(" ts=");
   Serial.println(dashboardState.sample.ts);
-  savedSleep = 0;
+  session.savedSleep = 0;
   if (!refreshHistory.startFrame()) {
     storageFault();
     return;
@@ -382,21 +409,21 @@ void servicePanel(bool canStart) {
     Serial.println("FAULT display stopped. Check BUSY, wiring and supply before reset.");
     return;
   }
-  const uint32_t slept = millis();
+  const uint32_t slept = sessionMs();
   dashboardState.displayed(slept);
   const uint32_t completed = currentTime();
   diagnostics.refreshed(completed, display.epd2.refreshMs);
-  const uint32_t bound = history::sleepBound(epoch, slept - syncedAt, queryMs);
+  const uint32_t bound = history::sleepBound(session.epoch, slept - session.syncedAt, session.queryMs);
   if (!bound) Serial.println("No reliable sleep time. Next boot uses full waits.");
   else if (!refreshHistory.complete(bound)) Serial.println("Sleep time write failed. Check data flash.");
   else Serial.println("Panel sleep time saved.");
   Serial.print("Frame complete ms=");
-  Serial.println(millis() - now);
+  Serial.println(sessionMs() - now);
   reportMemory();
 }
 
 bool serviceDiagnostics() {
-  const uint32_t now = millis();
+  const uint32_t now = sessionMs();
   diagnostics.tick(now, dashboardState.mode);
   if (!diagnostics.due(now)) return true;
   float temperature;
@@ -433,16 +460,16 @@ void networkFailure() {
   // failed session, so the broker can publish the offline will.
   network.stop();
   stopRadio();
-  discoveryPending = true;
-  schedule.failure(millis());
+  session.discoveryPending = true;
+  schedule.failure(sessionMs());
   Serial.print("Network retry ms=");
-  Serial.println(schedule.waitMs(millis()));
+  Serial.println(schedule.waitMs(sessionMs()));
 }
 
 void serviceNetwork(bool hold, bool manualDue) {
   using power::Phase;
   if (Serial.available() && Serial.read() == 'r') schedule.replay = true;
-  const uint32_t now = millis();
+  const uint32_t now = sessionMs();
   if (!schedule.canRun(now, hold, manualDue)) return;
 
   switch (schedule.phase) {
@@ -451,24 +478,24 @@ void serviceNetwork(bool hold, bool manualDue) {
       schedule.join(now);
       Serial.println("Connecting Wi-Fi");
       if (power::windowed || !radio::ready()) radio::start(SECRET_SSID, SECRET_PASS);
-      schedule.checkAgain(millis());
+      schedule.checkAgain(sessionMs());
       return;
 
     case Phase::Joining:
       if (power::windowed && manualDue) {
         // A gesture during association can draw the cached snapshot now.
         stopRadio();
-        schedule.interruptJoin(millis());
+        schedule.interruptJoin(sessionMs());
         return;
       }
       if (!radio::ready()) {
-        if (schedule.joinExpired(millis())) networkFailure();
-        else schedule.checkAgain(millis());
+        if (schedule.joinExpired(sessionMs())) networkFailure();
+        else schedule.checkAgain(sessionMs());
         return;
       }
       schedule.replay = false;  // a new subscription always requests replay
       if (!connectBroker()) return networkFailure();
-      schedule.subscribed(millis());
+      schedule.subscribed(sessionMs());
       break;
 
     case Phase::Receiving:
@@ -484,14 +511,14 @@ void serviceNetwork(bool hold, bool manualDue) {
         schedule.replay = false;
         schedule.received = false;
         if (!subscribeSnapshot()) return networkFailure();
-        schedule.subscribed(millis());
+        schedule.subscribed(sessionMs());
       }
       break;
 
     case Phase::Disconnecting: {
       stopRadio();
-      const uint32_t stopped = millis();
-      schedule.sleep(stopped, utcAt(stopped), (stopped - syncedAt) % 1000,
+      const uint32_t stopped = sessionMs();
+      schedule.sleep(stopped, utcAt(stopped), (stopped - session.syncedAt) % 1000,
                      dashboardState.sample.ts);
       Serial.print("Next window ms=");
       Serial.println(schedule.waitMs(stopped));
@@ -501,16 +528,16 @@ void serviceNetwork(bool hold, bool manualDue) {
 
   mqtt.poll();
   if (!mqtt.connected()) return networkFailure();
-  if (power::windowed && schedule.waitForSnapshot(millis(), currentTime(),
+  if (power::windowed && schedule.waitForSnapshot(sessionMs(), currentTime(),
                                                  dashboardState.sample.ts, manualDue)) return;
-  dashboardState.tick(millis());
+  dashboardState.tick(sessionMs());
   if (!serviceDiagnostics()) return networkFailure();
   schedule.success();  // both subscription and telemetry succeeded
   if (power::windowed) {
     mqtt.stop();  // DISCONNECT suppresses the will during intentional sleep
-    schedule.disconnect(millis());
+    schedule.disconnect(sessionMs());
   } else {
-    schedule.checkAgain(millis());
+    schedule.checkAgain(sessionMs());
   }
 }
 
@@ -522,7 +549,7 @@ void loop() {
   }
   const bool wasActive = movement.active();
   serviceMovement();
-  const uint32_t now = millis();
+  const uint32_t now = sessionMs();
   // Give an in-progress knock group time to finish before starting a
   // blocking operation. Bound this deferral even on a vibrating frame.
   static uint32_t groupStart = 0;
@@ -538,7 +565,7 @@ void loop() {
   const bool panelAllowed = schedule.offline() || !power::windowed;
   servicePanel(!hold && panelAllowed);
 
-  const uint32_t end = millis();
+  const uint32_t end = sessionMs();
   uint32_t wait = movement.remainingMs(end);
 #if defined(ARDUINO_FEATHER_ESP32)
   // The LED timer coalesces during sleep. Keep its one-second cue visible.
@@ -549,12 +576,26 @@ void loop() {
 #endif
   if (!hold) {
     wait = power::earlier(wait, schedule.waitMs(end));
-    wait = power::earlier(wait, power::remaining(end, lastThermo, power::thermoMs));
+    wait = power::earlier(wait, power::remaining(end, session.lastThermo, power::thermoMs));
     if (!diagnostics.fault && panelAllowed)
       wait = power::earlier(wait, dashboardState.nextEventMs(end));
   }
 #if defined(ARDUINO_FEATHER_ESP32)
-  processor.sleepFor(wait, movement.waitingForInterrupt());
+  const bool listen = movement.waitingForInterrupt();
+  if (allowDeepSleep && deepSleep::eligible(schedule, wait, movement.active(),
+                                            feedback.active(), WiFi.getMode() == WIFI_OFF)) {
+    Serial.print("Deep sleep ms=");
+    Serial.println(wait);
+    Serial.flush();
+    const uint64_t rtc = rtcMillis();
+    if (rtc && holdPanelPins()) {
+      checkpoint.save(session, movement.idle(), sessionMs(), rtc, wait);
+      processor.tryDeepSleep(wait, listen);
+      checkpoint.marker = 0;
+    }
+    releasePanelPins();
+  }
+  processor.sleepFor(wait, listen);
 #else
   processor.sleepFor(wait);
 #endif

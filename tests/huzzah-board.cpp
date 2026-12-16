@@ -34,6 +34,9 @@ uint32_t delayed = 0, sleeps = 0;
 uint64_t timerUs = 0;
 constexpr int LED_BUILTIN = 13, OUTPUT = 1, HIGH = 1, LOW = 0, INPUT_PULLDOWN = 2;
 constexpr int GPIO_NUM_25 = 25, GPIO_INTR_HIGH_LEVEL = 5, ESP_SLEEP_WAKEUP_GPIO = 7;
+constexpr int ESP_SLEEP_WAKEUP_EXT0 = 2;
+uint32_t deepAttempts = 0, released = 0;
+bool ext0 = false, canArmExt0 = true;
 bool pinHigh = false, gpioWake = false, pinDuringSleep = false, canListen = true;
 void pinMode(int pin, int mode) {
   assert((pin == 13 && mode == OUTPUT) || (pin == 25 && mode == INPUT_PULLDOWN));
@@ -43,11 +46,33 @@ int gpio_wakeup_enable(int pin, int mode) {
   assert(pin == 25 && mode == GPIO_INTR_HIGH_LEVEL);
   return ESP_OK;
 }
+int rtc_gpio_deinit(int pin) { assert(pin == 25); ++released; return ESP_OK; }
+int rtc_gpio_pullup_dis(int pin) { assert(pin == 25); return ESP_OK; }
+int rtc_gpio_pulldown_en(int pin) { assert(pin == 25); return ESP_OK; }
+int esp_sleep_enable_ext0_wakeup(int pin, int level) {
+  assert(pin == 25 && level == 1 && !gpioWake && !ext0);
+  ext0 = canArmExt0;
+  return ext0 ? ESP_OK : -1;
+}
+int esp_deep_sleep_try_to_start() {
+  assert(timerUs && !gpioWake);
+  ++deepAttempts;
+  if (pinDuringSleep) {
+    assert(ext0);
+    pinHigh = true;
+  }
+  return -1;  // actual success never returns
+}
 int esp_sleep_enable_gpio_wakeup() {
   gpioWake = canListen;
   return canListen ? ESP_OK : -1;
 }
 void esp_sleep_disable_wakeup_source(int source) {
+  if (source == ESP_SLEEP_WAKEUP_EXT0) {
+    assert(ext0);
+    ext0 = false;
+    return;
+  }
   assert(source == ESP_SLEEP_WAKEUP_GPIO && gpioWake);
   gpioWake = false;
 }
@@ -109,6 +134,31 @@ void checkPower() {
   canListen = false;
   cpu.sleepFor(60000, true);
   assert(sleeps == 4 && delayed == 1101);
+
+  canListen = true;
+  canArm = false;
+  cpu.tryDeepSleep(55000, true);
+  canArm = true;
+  WiFi.state = WIFI_STA;
+  cpu.tryDeepSleep(55000, true);
+  WiFi.state = WIFI_OFF;
+  canArmExt0 = false;
+  cpu.tryDeepSleep(55000, true);
+  assert(!deepAttempts && !ext0);
+  cpu.tryDeepSleep(30000, false);  // no Movement, timer only
+  assert(deepAttempts == 1 && timerUs == 30000000 && !ext0);
+  canArmExt0 = true;
+  pinDuringSleep = true;
+  cpu.tryDeepSleep(55000, true);  // tap races sleep entry
+  assert(deepAttempts == 2 && timerUs == 55000000 && !ext0 && released == 2);
+  assert(pinHigh);
+  cpu.tryDeepSleep(55000, true);  // high before entry
+  cpu.sleepFor(55000, true);
+  assert(deepAttempts == 2 && sleeps == 4 && delayed == 1101);
+  pinHigh = pinDuringSleep = false;
+  canSleep = true;
+  cpu.sleepFor(20, true);  // GPIO light sleep still available
+  assert(sleeps == 5 && !gpioWake);
 }
 
 bool lit = false;
