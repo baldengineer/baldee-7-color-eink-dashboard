@@ -1,0 +1,248 @@
+// Phase 2: read-only MQTT bench test for the Uno R4 WiFi. Serial at 115200.
+// Place arduino_secrets.h beside the staged copy outside the repository.
+// It supplies SECRET_SSID, SECRET_PASS, MQTT_HOST, MQTT_PORT, MQTT_USER,
+// MQTT_PASS and MQTT_TLS (1 for TLS, 0 for a plain TCP listener).
+#include <WiFiS3.h>
+#include <ArduinoMqttClient.h>
+#include <ArduinoJson.h>
+#include "arduino_secrets.h"
+
+#if MQTT_TLS
+WiFiSSLClient network;
+#else
+WiFiClient network;
+#endif
+MqttClient mqtt(network);
+constexpr char kTopic[] = "eink/home/v1/snapshot";
+constexpr uint32_t kStaleSeconds = 35 * 60;
+constexpr uint32_t kEarliestEpoch = 1704067200UL;  // 2024-01-01 UTC
+constexpr uint32_t kMaxRetryMs = 300000;
+
+uint8_t payload[1024];
+size_t pendingBytes = 0;
+uint32_t lastTimestamp = 0;
+uint32_t receivedMs = 0, validForMs = 0;
+bool waitingForClock = false;
+uint32_t clockCheckMs = 0;
+
+// In ArduinoMqttClient the metadata is available only before the last
+// byte is read. Consume even a rejected message to finish the QoS 1 ACK.
+void receiveSnapshot(int size) {
+  const bool rightTopic = mqtt.messageTopic() == kTopic;
+  Serial.print("MQTT retained=");
+  Serial.print(mqtt.messageRetain());
+  Serial.print(" qos=");
+  Serial.print(mqtt.messageQoS());
+  Serial.print(" bytes=");
+  Serial.println(size);
+
+  pendingBytes = 0;
+  if (!rightTopic || size <= 0 || size > int(sizeof(payload))) {
+    Serial.println("REJECT unexpected topic or payload size");
+    uint8_t discard[64];
+    while (mqtt.available()) {
+      if (mqtt.read(discard, sizeof(discard)) <= 0) {
+        mqtt.stop();
+        break;
+      }
+    }
+    return;
+  }
+  if (mqtt.read(payload, size) != size) {
+    Serial.println("REJECT incomplete message");
+    mqtt.stop();
+    return;
+  }
+  pendingBytes = size;
+}
+
+bool validText(JsonVariantConst value, size_t limit) {
+  if (!value.is<const char*>()) return false;
+  const char* s = value.as<const char*>();
+  if (!*s || strlen(s) > limit) return false;
+  for (; *s; ++s) {
+    if (*s < ' ' || *s > '~') return false;
+  }
+  return true;
+}
+
+// Explicit null is a missing sensor. An omitted field is a schema error.
+bool missing(JsonVariantConst value) {
+  return !value.isUnbound() && value.isNull();
+}
+
+bool validNumber(JsonVariantConst value, int low, int high) {
+  if (missing(value)) return true;
+  return value.is<float>() && value.as<float>() >= low && value.as<float>() <= high;
+}
+
+bool validPair(JsonVariantConst pair, bool room) {
+  return pair.is<JsonArrayConst>() && pair.size() == 2 &&
+         validNumber(pair[0], -160, 160) &&
+         (room ? validNumber(pair[1], 0, 100) : validNumber(pair[1], -160, 160));
+}
+
+bool validDoor(JsonVariantConst state) {
+  return missing(state) || state == "open" || state == "closed";
+}
+
+bool validLock(JsonVariantConst state) {
+  return missing(state) || state == "locked" || state == "unlocked" ||
+         state == "locking" || state == "unlocking" || state == "jammed" ||
+         state == "open" || state == "opening";
+}
+
+bool validSnapshot(JsonVariantConst data) {
+  const auto weather = data["weather"];
+  const auto rooms = data["rooms"];
+  const auto doors = data["doors"];
+  const auto locks = data["locks"];
+  return data["v"].is<int>() && data["v"] == 1 &&
+         data["ts"].is<uint32_t>() && data["ts"].as<uint32_t>() >= kEarliestEpoch &&
+         validText(data["date"], 40) && validText(data["time"], 16) &&
+         (missing(weather["condition"]) || validText(weather["condition"], 32)) &&
+         validNumber(weather["temp_f"], -160, 160) &&
+         validPair(weather["today"], false) && validPair(weather["tomorrow"], false) &&
+         validPair(rooms["kitchen"], true) && validPair(rooms["lab"], true) &&
+         validPair(rooms["garage"], true) &&
+         validDoor(doors["front"]) && validDoor(doors["side"]) &&
+         validLock(locks["front"]) && validLock(locks["side"]) && validLock(locks["back"]);
+}
+
+void checkSnapshot(size_t length) {
+  JsonDocument data;
+  if (deserializeJson(data, payload, length, DeserializationOption::NestingLimit(5)) ||
+      !validSnapshot(data.as<JsonVariantConst>())) {
+    Serial.println("REJECT malformed JSON or invalid v1 fields");
+    return;
+  }
+  const uint32_t ts = data["ts"];
+  Serial.print("Snapshot ts=");
+  Serial.print(ts);
+  if (ts < lastTimestamp) {
+    Serial.println(" REJECT out of order");
+    return;
+  }
+  const uint32_t now = WiFi.getTime();
+  if (now < kEarliestEpoch) {
+    // The Uno can receive retained data before its network clock has synced.
+    // Report diagnostic values without promoting them to a fresh sample.
+    Serial.println(" UNVERIFIED clock unavailable, retrying");
+    waitingForClock = true;
+    clockCheckMs = millis();
+  } else {
+    waitingForClock = false;
+    if (ts > now + 60) {
+      Serial.println(" REJECT future timestamp");
+      return;
+    }
+    const uint32_t age = ts < now ? now - ts : 0;
+    Serial.print(" age_s=");
+    Serial.print(age);
+    if (age >= kStaleSeconds) {
+      Serial.println(" STALE ignored");
+      return;
+    }
+    if (ts == lastTimestamp) {
+      Serial.println(" DUPLICATE replay, freshness unchanged");
+    } else {
+      lastTimestamp = ts;
+      receivedMs = millis();
+      validForMs = (kStaleSeconds - age) * 1000UL;
+      Serial.println(" FRESH");
+    }
+  }
+  Serial.print("Home Assistant ");
+  Serial.print(data["date"].as<const char*>());
+  Serial.print(" ");
+  Serial.println(data["time"].as<const char*>());
+  serializeJson(data, Serial);
+  Serial.println();
+}
+
+bool subscribeSnapshot() {
+  if (!mqtt.subscribe(kTopic, 1)) {
+    Serial.println("MQTT subscription failed");
+    mqtt.stop();
+    return false;
+  }
+  Serial.print("Subscribed ");
+  Serial.print(kTopic);
+  Serial.print(" qos=");
+  Serial.println(mqtt.subscribeQoS());
+  return true;
+}
+
+bool connectBroker() {
+  if (WiFi.status() != WL_CONNECTED) {
+    Serial.println("Connecting Wi-Fi");
+    const int status = WiFi.begin(SECRET_SSID, SECRET_PASS);
+    if (status != WL_CONNECTED) {
+      Serial.print("Wi-Fi status=");
+      Serial.println(status);
+      return false;
+    }
+  }
+  Serial.println("Wi-Fi connected");
+  byte mac[6] = {};
+  WiFi.macAddress(mac);
+  char id[24];
+  snprintf(id, sizeof(id), "eink-%02x%02x%02x%02x%02x%02x",
+           mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
+  mqtt.setId(id);
+  if (!mqtt.connect(MQTT_HOST, MQTT_PORT)) {
+    Serial.print("MQTT connect error=");
+    Serial.println(mqtt.connectError());
+    mqtt.stop();
+    return false;
+  }
+  Serial.println("MQTT connected. Send r to request retained replay.");
+  return subscribeSnapshot();
+}
+
+void setup() {
+  Serial.begin(115200);
+  delay(2000);
+  Serial.println("Uno R4 WiFi / MQTT snapshot test");
+  mqtt.setCleanSession(true);
+  mqtt.setUsernamePassword(MQTT_USER, MQTT_PASS);
+  mqtt.setKeepAliveInterval(120000UL);
+  mqtt.setConnectionTimeout(10000UL);
+  mqtt.onMessage(receiveSnapshot);
+}
+
+void loop() {
+  static uint32_t failedMs = 0, retryMs = 0;
+  delay(30);
+  if (validForMs && millis() - receivedMs >= validForMs) {
+    validForMs = 0;
+    Serial.println("STALE no fresh snapshot for 35 minutes");
+  }
+  if (!mqtt.connected()) {
+    if (millis() - failedMs < retryMs) return;
+    if (!connectBroker()) {
+      failedMs = millis();
+      retryMs = retryMs ? retryMs * 2 : 5000;
+      if (retryMs > kMaxRetryMs) retryMs = kMaxRetryMs;
+      Serial.print("Retry in seconds: ");
+      Serial.println(retryMs / 1000);
+      return;
+    }
+    retryMs = 0;
+  }
+
+  bool replay = Serial.available() && Serial.read() == 'r';
+  if (waitingForClock && millis() - clockCheckMs >= 15000) {
+    clockCheckMs = millis();
+    if (WiFi.getTime() >= kEarliestEpoch) {
+      waitingForClock = false;
+      replay = true;
+    }
+  }
+  if (replay && !subscribeSnapshot()) return;
+  mqtt.poll();
+  if (pendingBytes) {
+    checkSnapshot(pendingBytes);
+    pendingBytes = 0;
+  }
+}
