@@ -13,34 +13,28 @@ enum class Icon {
   Lightning, Storm, Wind, WindCloud, Alert, Unknown
 };
 
-struct Condition {
-  const char* code;
-  const char* label;
-  Icon icon;
-};
-
-inline Condition conditionFor(const char* code) {
-  static const Condition conditions[] = {
-    {"sunny", "Sunny", Icon::Sun},
-    {"clear-night", "Clear night", Icon::Moon},
-    {"partlycloudy", "Partly cloudy", Icon::Partly},
-    {"cloudy", "Cloudy", Icon::Cloud},
-    {"fog", "Fog", Icon::Fog},
-    {"rainy", "Rainy", Icon::Rain},
-    {"pouring", "Heavy rain", Icon::Downpour},
-    {"hail", "Hail", Icon::Hail},
-    {"snowy", "Snowy", Icon::Snow},
-    {"snowy-rainy", "Snow and rain", Icon::Sleet},
-    {"lightning", "Lightning", Icon::Lightning},
-    {"lightning-rainy", "Thunderstorms", Icon::Storm},
-    {"windy", "Windy", Icon::Wind},
-    {"windy-variant", "Windy, cloudy", Icon::WindCloud},
-    {"exceptional", "Exceptional", Icon::Alert}
+inline Icon iconFor(const char* code) {
+  static const struct { const char* code; Icon icon; } conditions[] = {
+    {"sunny", Icon::Sun},
+    {"clear-night", Icon::Moon},
+    {"partlycloudy", Icon::Partly},
+    {"cloudy", Icon::Cloud},
+    {"fog", Icon::Fog},
+    {"rainy", Icon::Rain},
+    {"pouring", Icon::Downpour},
+    {"hail", Icon::Hail},
+    {"snowy", Icon::Snow},
+    {"snowy-rainy", Icon::Sleet},
+    {"lightning", Icon::Lightning},
+    {"lightning-rainy", Icon::Storm},
+    {"windy", Icon::Wind},
+    {"windy-variant", Icon::WindCloud},
+    {"exceptional", Icon::Alert}
   };
   for (const auto& item : conditions) {
-    if (strcmp(item.code, code) == 0) return item;
+    if (strcmp(item.code, code) == 0) return item.icon;
   }
-  return {code, *code ? code : "?", Icon::Unknown};
+  return Icon::Unknown;
 }
 
 inline void sun(Adafruit_GFX& c, int x, int y) {

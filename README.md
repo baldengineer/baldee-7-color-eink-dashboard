@@ -1,6 +1,6 @@
 # BaldEE 7-Color eInk Dashboard
 
-An Arduino Uno R4 WiFi displays Home Assistant data on a 5.65-inch Waveshare seven-color e-paper module. The dashboard shows current outdoor conditions on the left and the garage temperature on the right. The table below shows the door contact and deadbolt for each of the front, side and back doors. The bottom row shows the fridge door and the Plants and I Love Lamp lights. Optional Modulino sensors add local temperature and humidity, a temperature graph, and knock controls for switching views and refreshing.
+An Arduino Uno R4 WiFi displays Home Assistant data on a 5.65-inch Waveshare seven-color e-paper module. A weather icon and the outdoor and garage temperatures sit above a six-block grid. The top row shows Front, Side and Back. The bottom row shows Fridge, Plants and I Love Lamp. Optional Modulino sensors add local temperature and humidity, a temperature graph, and knock controls for switching views and refreshing.
 
 For the 3.3 V boards, follow the wiring and build guide for the [Unexpected Maker FeatherS3 Neo](firmware/FeatherS3Neo/README.md), [Adafruit HUZZAH ESP8266 Feather or breakout](HUZZAH8266.md), or [original Adafruit HUZZAH32](HUZZAH32.md). All use the same Home Assistant snapshot. The instructions below cover the Uno.
 
@@ -53,7 +53,7 @@ The top bar shows the snapshot date and the local Thermo reading in blue. The sm
 
 The HUZZAH32 and FeatherS3 Neo also show battery voltage sampled once per redraw, including manual redraws. The field stays blank if the board lacks battery sensing or the reading is invalid. With USB alone the charger can produce a plausible voltage, so only use this reading with a battery connected.
 
-An open door appears in red. A yellow bulb means the light is on. A question mark means the reading is unavailable. Older snapshots show `?` for the back and fridge contacts and both lights until the updated automation publishes. The panel keeps its last image even without power. Check Home Assistant directly for current states.
+Temperatures are in Fahrenheit. A red name means the door is open. The lock icon independently shows locked (green) or unlocked (red). Three orange dots mean the lock is moving, and a red warning triangle means it is jammed. A yellow bulb means the light is on. A `?` next to a door name marks an unavailable contact. A `?` in place of an icon marks an unavailable device reading. The panel keeps its last image even without power. Check Home Assistant directly for current states.
 
 Entry Check counts confirmed locked deadbolts and shows each door contact separately. The graph stores the latest frame temperature in each 15-minute interval for six hours. It starts with one point after reset. Gaps indicate missing readings. Humidity is the current relative humidity at the frame.
 
