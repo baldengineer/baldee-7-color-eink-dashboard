@@ -1,0 +1,15 @@
+{% set day = now().date() %}
+{% set start = day.isoformat() %}
+{% set stop = (day + timedelta(days=28)).isoformat() %}
+{% set services = {5276: 'Recycling', 5273: 'Trash'} %}
+{% set pickups = namespace(items=[]) %}
+{% for year in value_json.DATA %}
+  {% for month in year.months %}
+    {% for event in month.events if start <= event.date < stop %}
+      {% for job in event.collections if job.status != 'is_none' and job.id in services %}
+        {% set pickups.items = pickups.items + [services[job.id] ~ ' ' ~ event.date] %}
+      {% endfor %}
+    {% endfor %}
+  {% endfor %}
+{% endfor %}
+{{ pickups.items | unique | join(', ') or 'No pickups listed' }}

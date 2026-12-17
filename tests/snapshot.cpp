@@ -31,6 +31,22 @@ int main() {
   assert(!strcmp(sample.doors[2], "open") && !strcmp(sample.doors[3], "closed"));
   assert(!strcmp(sample.lights[0], "on") && !strcmp(sample.lights[1], "off"));
   assert(!sample.garageLit);
+  assert(!sample.pickup[0]);
+
+  data["pickup"] = "Recycling today  /  Trash tomorrow";
+  assert(decode() && !strcmp(sample.pickup, "Recycling today  /  Trash tomorrow"));
+  data["pickup"] = nullptr;
+  assert(decode() && !sample.pickup[0]);
+  data["pickup"] = 1;
+  assert(!decode());
+  data["pickup"] = "Trash\ntoday";
+  assert(!decode());
+  data["pickup"] = std::string(48, 'x');
+  assert(!decode());
+  data["pickup"] = std::string(47, 'x');
+  assert(decode() && strlen(sample.pickup) == 47);
+  data.remove("pickup");
+  assert(decode() && !sample.pickup[0]);
 
   data["garage_lit"] = true;
   assert(decode() && sample.garageLit);
@@ -83,5 +99,5 @@ int main() {
   data["lights"]["plants"] = nullptr;
   data["lights"]["i_love_lamp"] = false;
   assert(!decode());
-  std::puts("Snapshot door and light tests passed.");
+  std::puts("Snapshot door, light and pickup tests passed.");
 }

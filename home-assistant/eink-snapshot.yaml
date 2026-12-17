@@ -1,7 +1,7 @@
 alias: E-paper dashboard snapshot
 description: >-
-  Publish a retained snapshot for the Uno R4 WiFi at startup and every
-  15 minutes. Temperatures are in Fahrenheit. Missing readings are JSON null.
+  Publish a retained e-paper snapshot at startup and every 15 minutes.
+  Temperatures are in Fahrenheit. Missing readings and reminders are JSON null.
 mode: single
 triggers:
   - trigger: homeassistant
@@ -70,11 +70,30 @@ actions:
         {% set positions = {'on': 'open', 'off': 'closed'} %}
         {% set garage_lux = states('sensor.garage_baldsense_garage_estimated_illuminance') %}
         {% set plant_lux = states('sensor.trisensor_illuminance') %}
+
+        {# Check the service date, including when tomorrow crosses a year boundary. #}
+        {% set pickups = states('sensor.chicago_cart_pickups').split(', ') %}
+        {% set reminder = namespace(lines=[], previous=none) %}
+        {% for offset, when in [(0, 'today'), (1, 'tomorrow')] %}
+          {% set day = sampled.date() + timedelta(days=offset) %}
+          {% set recycle = 'Recycling ' ~ day.isoformat() in pickups %}
+          {% set trash = day.weekday() != 1 and 'Trash ' ~ day.isoformat() in pickups %}
+          {% if recycle or trash %}
+            {% set carts = 'Recycling + trash' if recycle and trash else 'Recycling' if recycle else 'Trash' %}
+            {% if carts == reminder.previous %}
+              {% set reminder.lines = [carts ~ ' today and tomorrow'] %}
+            {% else %}
+              {% set reminder.lines = reminder.lines + [carts ~ ' ' ~ when] %}
+            {% endif %}
+            {% set reminder.previous = carts %}
+          {% endif %}
+        {% endfor %}
         {{ {
           'v': 1,
           'ts': as_timestamp(sampled) | int,
           'date': sampled.strftime('%A, %B %-d'),
           'time': sampled.strftime('%-I:%M %p'),
+          'pickup': reminder.lines | join(' / ') or none,
           'weather': {
             'condition': known(weather),
             'temp_f': to_f(state_attr(weather, 'temperature'), unit) if has_value(weather) else none,

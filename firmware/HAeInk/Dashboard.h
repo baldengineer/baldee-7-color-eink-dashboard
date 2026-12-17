@@ -230,14 +230,18 @@ inline void entryRow(Adafruit_GFX& c, const Snapshot& s, int y) {
 }
 
 inline void statusGrid(Adafruit_GFX& c, const Snapshot& s) {
-  entryRow(c, s, 246);
-  constexpr int y = 366;
+  // Tighten the gaps only on pickup days. The last tile ends at y=419
+  // with the reminder, leaving room for the 12 pt font's descenders.
+  const bool reminder = s.pickup[0] != 0;
+  entryRow(c, s, reminder ? 239 : 246);
+  const int y = reminder ? 352 : 366;
   block(c, columnX[0], y, "Fridge", !strcmp(s.doors[3], "open") ? GxEPD_RED : GxEPD_BLACK);
   fridgeIcon(c, s.doors[3], columnX[0], y);
   block(c, columnX[1], y, "Plants");
   lightIcon(c, s.lights[0], columnX[1], y);
   block(c, columnX[2], y, "I Love Lamp");
   lightIcon(c, s.lights[1], columnX[2], y);
+  if (reminder) label(c, bold, s.pickup, 300, 440, GxEPD_BLUE, Align::Center, 570);
 }
 
 inline void climatePanel(Adafruit_GFX& c, const FrameClimate& local) {

@@ -100,6 +100,9 @@ inline bool decodeSnapshot(const uint8_t* payload, size_t length, Snapshot& out)
   const auto lit = data["garage_lit"];
   if (!lit.isNull() && !lit.is<bool>()) return false;
   out.garageLit = lit | false;
+  const auto pickup = data["pickup"];
+  out.pickup[0] = 0;
+  if (!pickup.isUnbound() && !readText(pickup, out.pickup)) return false;
   return out.ts >= kEarliestEpoch &&
          readText(data["date"], out.date, false) && readText(data["time"], out.time, false) &&
          readText(weather["condition"], out.condition) && reading(weather["temp_f"], out.outdoor) &&

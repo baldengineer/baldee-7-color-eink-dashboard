@@ -62,6 +62,7 @@ void wakeGesture(int taps, bool timer, unsigned failures = 0) {
   Snapshot sample{};
   sample.ts = 1800000000;
   sample.garageLit = true;
+  strcpy(sample.pickup, "Recycling tomorrow");
   assert(before.dashboard.accept(sample, sample.ts, 500) == Verdict::Fresh);
   before.dashboard.displayed(1000);
   before.schedule.sleep(1000, sample.ts, 0, sample.ts);
@@ -93,6 +94,7 @@ void wakeGesture(int taps, bool timer, unsigned failures = 0) {
   assert(after.schedule.waitMs(now) == window - elapsed);
   assert(after.dashboard.mode == Screen::Fresh && !after.dashboard.due(now));
   assert(after.dashboard.sample.garageLit);
+  assert(!strcmp(after.dashboard.sample.pickup, "Recycling tomorrow"));
   assert(after.dashboard.accept(sample, sample.ts, now) == Verdict::Duplicate);
   assert(after.climate.history[24] == 250 && after.thermoSampled && after.lastThermo == 1000);
   assert(after.epoch == sample.ts && after.syncedAt == 1000 && !after.discoveryPending);
