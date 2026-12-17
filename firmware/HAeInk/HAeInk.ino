@@ -391,6 +391,10 @@ void serviceThermo(bool drawing) {
   const bool ok = thermo.read(celsius, humidity);
   if (!session.thermoSampled || ok != isfinite(climate.celsius)) {
     Serial.println(ok ? "Modulino Thermo ready" : "Modulino Thermo unavailable");
+    if (thermo.address()) {
+      Serial.print("Thermo I2C address 0x");
+      Serial.println(thermo.address(), HEX);
+    }
     diagnostics.pending = true;
   }
   session.thermoSampled = true;
