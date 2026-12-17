@@ -4,6 +4,8 @@
 
 For a wall-mounted build, use the [FeatherS3 Neo enclosure and placement template](../../enclosure/feathers3-neo/README.md). The frame leaves USB-C accessible, and the backplate has room for outward-facing right-angle headers and Dupont leads.
 
+The [OTA implementation plan](../../home-assistant/feathers3-neo-ota-plan.md) describes proposed firmware updates through the normal Home Assistant check-in. The current sketch still requires USB for updates.
+
 ## Wiring
 
 Disconnect USB and the battery before wiring. If moving the panel between boards, allow at least 180 seconds after the last hibernation and disconnect the previous controller. Each board keeps its own refresh history.
