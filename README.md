@@ -2,7 +2,7 @@
 
 An Arduino Uno R4 WiFi displays Home Assistant data on a 5.65-inch Waveshare seven-color e-paper module. The dashboard shows weather, room readings, and separate door and deadbolt states. Optional Modulino sensors add local temperature and humidity, a temperature graph, and knock controls for switching views and refreshing.
 
-For Adafruit boards, see the [HUZZAH ESP8266 Feather and breakout guide](HUZZAH8266.md) or the [original HUZZAH32 guide](HUZZAH32.md). Both use the same Home Assistant snapshot. Follow the appropriate 3.3 V wiring guide before connecting the panel. The instructions below cover the Uno.
+For the 3.3 V boards, follow the wiring and build guide for the [Unexpected Maker FeatherS3 Neo](firmware/FeatherS3Neo/README.md), [Adafruit HUZZAH ESP8266 Feather or breakout](HUZZAH8266.md), or [original Adafruit HUZZAH32](HUZZAH32.md). All use the same Home Assistant snapshot. The instructions below cover the Uno.
 
 Home Assistant publishes a JSON snapshot at startup and every 15 minutes. The MQTT broker retains the latest snapshot on `eink/home/v1/snapshot` at QoS 1. The Uno checks in **once a minute** during testing. It requests Wi-Fi shutdown between check-ins and sleeps between local tasks. A new snapshot queues one refresh in 28 strips of 16 rows, followed by panel hibernation.
 

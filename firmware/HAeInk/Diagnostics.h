@@ -7,7 +7,7 @@
 #include <time.h>
 #include "DashboardState.h"
 #include "PowerConfig.h"
-#if defined(ARDUINO_FEATHER_ESP32)
+#if HA_EINK_ESP32
 #include "HuzzahBattery.h"
 #endif
 
@@ -27,7 +27,11 @@ struct Diagnostics {
   }
 
   size_t discovery(char (&out)[configSize]) const {
-#if defined(ARDUINO_FEATHER_ESP32)
+#if defined(ARDUINO_FEATHERS3NEO)
+    static constexpr char deviceName[] = "eInk Dashboard FeatherS3 Neo";
+    static constexpr char model[] = "Unexpected Maker FeatherS3 Neo";
+    static constexpr char memoryName[] = "Free heap";
+#elif defined(ARDUINO_FEATHER_ESP32)
     static constexpr char deviceName[] = "eInk Dashboard HUZZAH32";
     static constexpr char model[] = "Adafruit HUZZAH32 ESP32 Feather";
     static constexpr char memoryName[] = "Free heap";
@@ -56,7 +60,7 @@ struct Diagnostics {
     } entities[] = {
       {"ambient_c", "Frame temperature", "temperature", "°C", false},
       {"humidity", "Frame humidity", "humidity", "%", false},
-#if defined(ARDUINO_FEATHER_ESP32)
+#if HA_EINK_ESP32
       {"battery_v", "Battery voltage", "voltage", "V"},
 #elif !defined(ARDUINO_ESP8266_ADAFRUIT_HUZZAH)
       {"mcu_c", "MCU temperature", "temperature", "°C"},
@@ -121,8 +125,8 @@ struct Diagnostics {
     if (isfinite(ambientC)) doc["ambient_c"] = roundf(ambientC * 10) / 10;
     doc["humidity"] = nullptr;
     if (humidity >= 0 && humidity <= 100) doc["humidity"] = roundf(humidity * 10) / 10;
-#if defined(ARDUINO_FEATHER_ESP32)
-    (void)celsius;  // The original ESP32 has no reliable MCU temperature reading.
+#if HA_EINK_ESP32
+    (void)celsius;  // Both Feathers report battery voltage instead.
     doc["battery_v"] = nullptr;
     if (plausibleBatteryVoltage(batteryVoltage))
       doc["battery_v"] = roundf(batteryVoltage * 100) / 100;

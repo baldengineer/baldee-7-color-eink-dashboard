@@ -1,9 +1,18 @@
 // Home Assistant dashboard. Stage arduino_secrets.h outside the repository.
+#if defined(ARDUINO_FEATHERS3NEO)
+#ifndef HA_EINK_NEO_SKETCH
+#error "Open FeatherS3Neo/FeatherS3Neo.ino for the UM FeatherS3 Neo"
+#endif
+#else
 #include "arduino_secrets.h"
+#endif
 #include <Wire.h>
 #include "PowerSchedule.h"
+#if HA_EINK_ESP32
 #if defined(ARDUINO_FEATHER_ESP32)
 #include "Huzzah32.h"
+#endif
+#include "Esp32Board.h"
 #include "HuzzahBattery.h"
 SET_LOOP_TASK_STACK_SIZE(16384);  // discovery buffer plus TLS call stack
 #elif defined(ARDUINO_ESP8266_ADAFRUIT_HUZZAH)
@@ -21,7 +30,7 @@ SET_LOOP_TASK_STACK_SIZE(16384);  // discovery buffer plus TLS call stack
 #include "Thermo.h"
 #include "Movement.h"
 #include "Panel.h"
-#if defined(ARDUINO_FEATHER_ESP32)
+#if HA_EINK_ESP32
 #include "HuzzahSleep.h"
 RTC_DATA_ATTR deepSleep::Checkpoint checkpoint;
 bool allowDeepSleep = deepSleep::enabled;
@@ -76,7 +85,7 @@ uint32_t queryTime() {
     const uint32_t start = millis();
     while (millis() - start < 2500) {
       processor.sleepFor(40);
-#if defined(ARDUINO_FEATHER_ESP32)
+#if HA_EINK_ESP32
       // NetworkUDP won't parse the next datagram while a rejected packet
       // or an NTP extension is still buffered. WiFiS3 clears it on parse.
       udp.clear();
@@ -259,7 +268,7 @@ bool connectBroker() {
   Serial.println("Wi-Fi connected");
   // Re-anchor to UTC in scheduled windows without waking just for NTP.
   syncClock(kGuardMs);
-#if defined(ARDUINO_FEATHER_ESP32) && MQTT_TLS
+#if HA_EINK_ESP32 && MQTT_TLS
   // mbedTLS checks the broker certificate against the ESP32 system clock.
   const timeval utc{static_cast<time_t>(currentTime()), 0};
   if (!utc.tv_sec || settimeofday(&utc, nullptr) != 0) {
@@ -319,7 +328,7 @@ void setup() {
   Serial.begin(115200);
   if (power::sleepCpu) processor.begin();
   bool resumed = false;
-#if defined(ARDUINO_FEATHER_ESP32)
+#if HA_EINK_ESP32
   const auto cause = esp_sleep_get_wakeup_cause();
   const bool deepWake = cause == ESP_SLEEP_WAKEUP_TIMER || cause == ESP_SLEEP_WAKEUP_EXT0;
   if (!deepWake) processor.sleepFor(2000);
@@ -327,15 +336,17 @@ void setup() {
   processor.sleepFor(2000);
 #endif
   beginBoard();
-#if defined(ARDUINO_FEATHER_ESP32) && HA_EINK_USE_INT1
+#if HA_EINK_ESP32 && HA_EINK_USE_INT1
   if (tapWake::begin()) {
     movement.useInterrupt(tapWake::asserted);
-    Serial.println("Movement INT1 enabled on A1 (GPIO 25)");
+    Serial.print("Movement INT1 enabled on A1 (GPIO ");
+    Serial.print(int(tapWake::pin));
+    Serial.println(")");
   } else {
     Serial.println("Movement INT1 unavailable. Falling back to polling.");
   }
 #endif
-#if defined(ARDUINO_FEATHER_ESP32)
+#if HA_EINK_ESP32
   if (deepWake) {
     const bool timer = cause == ESP_SLEEP_WAKEUP_TIMER;
     resumed = checkpoint.restore(session, movement, bootOffset, millis(), rtcMillis(), timer);
@@ -468,7 +479,7 @@ bool serviceDiagnostics() {
   float temperature;
   if (!readMcuTemperature(temperature)) temperature = NAN;
   char payload[Diagnostics::stateSize];
-#if defined(ARDUINO_FEATHER_ESP32)
+#if HA_EINK_ESP32
   const float batteryVoltage = readBatteryVoltage();
 #else
   const float batteryVoltage = NAN;
@@ -606,10 +617,10 @@ void loop() {
 
   const uint32_t end = sessionMs();
   uint32_t wait = movement.remainingMs(end);
-#if defined(ARDUINO_FEATHER_ESP32)
+#if HA_EINK_ESP32
   // The LED timer coalesces during sleep. Keep its one-second cue visible.
   if (feedback.active()) wait = power::earlier(wait, 40);
-  if (!power::sleepCpu || !power::windowed) wait = power::earlier(wait, 1000);
+  if (!processor.canSleep() || !power::windowed) wait = power::earlier(wait, 1000);
 #else
   wait = power::earlier(wait, 1000);  // serial replay
 #endif
@@ -619,10 +630,11 @@ void loop() {
     if (!diagnostics.fault && panelAllowed)
       wait = power::earlier(wait, dashboardState.nextEventMs(end));
   }
-#if defined(ARDUINO_FEATHER_ESP32)
+#if HA_EINK_ESP32
   const bool listen = movement.waitingForInterrupt();
-  if (allowDeepSleep && deepSleep::eligible(schedule, wait, movement.active(),
-                                            feedback.active(), WiFi.getMode() == WIFI_OFF)) {
+  if (allowDeepSleep && processor.canSleep() &&
+      deepSleep::eligible(schedule, wait, movement.active(), feedback.active(),
+                          WiFi.getMode() == WIFI_OFF)) {
     Serial.print("Deep sleep ms=");
     Serial.println(wait);
     Serial.flush();

@@ -2,6 +2,12 @@
 
 #include <stdint.h>
 
+#if defined(ARDUINO_FEATHER_ESP32) || defined(ARDUINO_FEATHERS3NEO)
+#define HA_EINK_ESP32 1
+#else
+#define HA_EINK_ESP32 0
+#endif
+
 // Bench settings. Change 60 to 900 for quarter-hour deployment.
 // These can also be set with compiler.cpp.extra_flags=-D...
 #ifndef HA_EINK_UPDATE_SECONDS
@@ -10,11 +16,11 @@
 #ifndef HA_EINK_ALWAYS_AWAKE
 #define HA_EINK_ALWAYS_AWAKE 0
 #endif
-// HUZZAH32 only. Set to 0 for a four-wire Qwiic cable without INT1.
+// ESP32 Feathers only. Set to 0 for a four-wire Qwiic cable without INT1.
 #ifndef HA_EINK_USE_INT1
 #define HA_EINK_USE_INT1 1
 #endif
-// HUZZAH32 only. Keep light sleep for short waits and polling.
+// ESP32 Feathers only. Keep light sleep for short waits and polling.
 #ifndef HA_EINK_DEEP_SLEEP
 #define HA_EINK_DEEP_SLEEP 1
 #endif

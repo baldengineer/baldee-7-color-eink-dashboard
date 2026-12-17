@@ -5,12 +5,22 @@
 #include <initializer_list>
 
 #define ARDUINO_ARCH_ESP32 1
+#if defined(ARDUINO_FEATHERS3NEO)
+constexpr uint8_t VBAT_SENSE = 2, batteryPin = VBAT_SENSE;
+// 442k over 160k. 80 mV at this ADC is 301 mV at the battery.
+constexpr uint32_t fullMv = 1116, lowMv = 957, highMv = 1010;
+constexpr uint32_t minMv = 665, maxMv = 1196, maxSpreadMv = 79;
+#else
 constexpr uint8_t A13 = 35;
+constexpr uint8_t batteryPin = A13;
+constexpr uint32_t fullMv = 2100, lowMv = 1800, highMv = 1900;
+constexpr uint32_t minMv = 1250, maxMv = 2250, maxSpreadMv = 150;
+#endif
 uint32_t readings[16];
 unsigned calls = 0;
 
 uint32_t analogReadMilliVolts(uint8_t pin) {
-  assert(pin == 35 && calls < 16);
+  assert(pin == batteryPin && calls < 16);
   return readings[calls++];
 }
 
@@ -24,21 +34,29 @@ void fillSamples(uint32_t mv) {
 }
 
 int main() {
-  fillSamples(2100);
-  assert(fabsf(readBatteryVoltage() - 4.2f) < 0.0001f && calls == 16);
-  fillSamples(1800);
-  for (unsigned i = 0; i < 8; ++i) readings[i] = 1900;
-  assert(fabsf(readBatteryVoltage() - 3.7f) < 0.0001f && calls == 16);
+  // Allow half an ADC millivolt of rounding, referred to the battery.
+  fillSamples(fullMv);
+  assert(fabsf(readBatteryVoltage() - 4.2f) < 0.002f && calls == 16);
+  fillSamples(lowMv);
+  for (unsigned i = 0; i < 8; ++i) readings[i] = highMv;
+  assert(fabsf(readBatteryVoltage() - 3.7f) < 0.002f && calls == 16);
 
-  fillSamples(1800);
-  readings[15] = 2000;  // Unstable even though all individual samples look plausible.
+  fillSamples(lowMv);
+  readings[15] += maxSpreadMv;
+  assert(isfinite(readBatteryVoltage()));
+  fillSamples(lowMv);
+  readings[15] += maxSpreadMv + 1;  // Just beyond the 300 mV battery limit.
   assert(isnan(readBatteryVoltage()));
-  for (auto bad : {0u, 1249u, 2251u, 3100u}) {
-    fillSamples(1900);
-    readings[8] = bad;
+  for (auto bad : {0u, minMv - 1, maxMv + 1, 3100u}) {
+    fillSamples(bad);
     assert(isnan(readBatteryVoltage()));
   }
-  fillSamples(1850);
-  assert(fabsf(readBatteryVoltage() - 3.7f) < 0.0001f);
-  std::puts("HUZZAH32 battery voltage tests passed.");
+  for (auto limit : {minMv, maxMv}) {
+    fillSamples(limit);
+    assert(isfinite(readBatteryVoltage()));
+    fillSamples(limit);
+    readings[8] = limit == minMv ? minMv - 1 : maxMv + 1;
+    assert(isnan(readBatteryVoltage()));
+  }
+  std::puts("ESP32 battery voltage tests passed.");
 }

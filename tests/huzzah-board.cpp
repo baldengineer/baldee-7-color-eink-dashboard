@@ -1,4 +1,4 @@
-// C++17 host checks for the original HUZZAH32. Hardware calls are fakes.
+// C++17 host checks for the HUZZAH32 or -DARDUINO_FEATHERS3NEO.
 #include <cassert>
 #include <cstdint>
 #include <cstdio>
@@ -33,24 +33,46 @@ struct {
 uint32_t delayed = 0, sleeps = 0;
 uint64_t timerUs = 0;
 constexpr int LED_BUILTIN = 13, OUTPUT = 1, HIGH = 1, LOW = 0, INPUT_PULLDOWN = 2;
-constexpr int GPIO_NUM_25 = 25, GPIO_INTR_HIGH_LEVEL = 5, ESP_SLEEP_WAKEUP_GPIO = 7;
+#if defined(ARDUINO_FEATHERS3NEO)
+constexpr int GPIO_NUM_18 = 18, A1 = 18, VBUS_SENSE = 15, INPUT = 0;
+bool usbPowered = false, senseConfigured = false;
+#else
+constexpr int GPIO_NUM_25 = 25, A1 = 25;
+#endif
+constexpr int GPIO_INTR_HIGH_LEVEL = 5, ESP_SLEEP_WAKEUP_GPIO = 7;
 constexpr int ESP_SLEEP_WAKEUP_EXT0 = 2;
 uint32_t deepAttempts = 0, released = 0;
 bool ext0 = false, canArmExt0 = true;
 bool pinHigh = false, gpioWake = false, pinDuringSleep = false, canListen = true;
 void pinMode(int pin, int mode) {
-  assert((pin == 13 && mode == OUTPUT) || (pin == 25 && mode == INPUT_PULLDOWN));
+#if defined(ARDUINO_FEATHERS3NEO)
+  if (pin == VBUS_SENSE) {
+    assert(mode == INPUT);
+    senseConfigured = true;
+    return;
+  }
+#endif
+  assert((pin == 13 && mode == OUTPUT) || (pin == A1 && mode == INPUT_PULLDOWN));
 }
-int digitalRead(int pin) { assert(pin == 25); return pinHigh; }
+int digitalRead(int pin) {
+#if defined(ARDUINO_FEATHERS3NEO)
+  if (pin == VBUS_SENSE) {
+    assert(senseConfigured);
+    return usbPowered;
+  }
+#endif
+  assert(pin == A1);
+  return pinHigh;
+}
 int gpio_wakeup_enable(int pin, int mode) {
-  assert(pin == 25 && mode == GPIO_INTR_HIGH_LEVEL);
+  assert(pin == A1 && mode == GPIO_INTR_HIGH_LEVEL);
   return ESP_OK;
 }
-int rtc_gpio_deinit(int pin) { assert(pin == 25); ++released; return ESP_OK; }
-int rtc_gpio_pullup_dis(int pin) { assert(pin == 25); return ESP_OK; }
-int rtc_gpio_pulldown_en(int pin) { assert(pin == 25); return ESP_OK; }
+int rtc_gpio_deinit(int pin) { assert(pin == A1); ++released; return ESP_OK; }
+int rtc_gpio_pullup_dis(int pin) { assert(pin == A1); return ESP_OK; }
+int rtc_gpio_pulldown_en(int pin) { assert(pin == A1); return ESP_OK; }
 int esp_sleep_enable_ext0_wakeup(int pin, int level) {
-  assert(pin == 25 && level == 1 && !gpioWake && !ext0);
+  assert(pin == A1 && level == 1 && !gpioWake && !ext0);
   ext0 = canArmExt0;
   return ext0 ? ESP_OK : -1;
 }
@@ -159,6 +181,18 @@ void checkPower() {
   canSleep = true;
   cpu.sleepFor(20, true);  // GPIO light sleep still available
   assert(sleeps == 5 && !gpioWake);
+
+#if defined(ARDUINO_FEATHERS3NEO)
+  // Plugging in the native USB console must inhibit both sleep paths.
+  usbPowered = true;
+  cpu.sleepFor(20);
+  cpu.tryDeepSleep(30000, true);
+  assert(sleeps == 5 && delayed == 1121 && deepAttempts == 2 && !ext0);
+  usbPowered = false;
+  cpu.sleepFor(20);
+  cpu.tryDeepSleep(30000, true);
+  assert(sleeps == 6 && deepAttempts == 3 && !ext0);
+#endif
 }
 
 bool lit = false;
@@ -212,5 +246,5 @@ void checkFeedback() {
 int main() {
   checkPower();
   checkFeedback();
-  puts("HUZZAH32 Wi-Fi, sleep and LED tests passed");
+  puts("ESP32 Wi-Fi, sleep and LED tests passed");
 }

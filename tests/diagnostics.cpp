@@ -1,5 +1,5 @@
 // Host test. Compile as C++17 with ArduinoJson 7's src directory on the include path.
-// Run for all three board definitions at HA_EINK_UPDATE_SECONDS=60 and 900.
+// Run for each board definition at HA_EINK_UPDATE_SECONDS=60 and 900.
 #include <cassert>
 #include <cstdio>
 #include <string>
@@ -30,10 +30,15 @@ int main() {
   assert(discovery["components"]["free_bytes"]["name"] == "Free heap");
   assert(discovery["components"]["mcu_c"].isUnbound());
   assert(discovery["components"]["battery_v"].isUnbound());
-#elif defined(ARDUINO_FEATHER_ESP32)
+#elif HA_EINK_ESP32
   constexpr size_t count = 10;
+#if defined(ARDUINO_FEATHERS3NEO)
+  assert(discovery["device"]["name"] == "eInk Dashboard FeatherS3 Neo");
+  assert(discovery["device"]["model"] == "Unexpected Maker FeatherS3 Neo");
+#else
   assert(discovery["device"]["name"] == "eInk Dashboard HUZZAH32");
   assert(discovery["device"]["model"] == "Adafruit HUZZAH32 ESP32 Feather");
+#endif
   assert(discovery["components"]["free_bytes"]["name"] == "Free heap");
   assert(discovery["components"]["mcu_c"].isUnbound());
   JsonObjectConst battery = discovery["components"]["battery_v"].as<JsonObjectConst>();
@@ -63,7 +68,7 @@ int main() {
     assert(n && n < sizeof(payload) && n == strlen(payload));
     assert(!deserializeJson(state, payload));
     assert(state.size() == count);
-#if defined(ARDUINO_FEATHER_ESP32)
+#if HA_EINK_ESP32
     assert(state["mcu_c"].isUnbound());
     if (!isfinite(batteryV)) assert(state["battery_v"].isNull());
 #elif defined(ARDUINO_ESP8266_ADAFRUIT_HUZZAH)
@@ -119,7 +124,7 @@ int main() {
   assert(state["refresh_ms"] == 17358 && state["stale"] == "OFF");
   assert(state["rssi"] == -58 && state["free_bytes"] == 12000);
   assert(state["uptime_s"] == 2200);
-#if defined(ARDUINO_FEATHER_ESP32)
+#if HA_EINK_ESP32
   assert(fabs(state["battery_v"].as<double>() - 3.79) < 0.001);
   for (float bad : {0.0f, 2.49f, 4.51f, INFINITY, NAN}) {
     read(NAN, -58, 21, 42, bad);

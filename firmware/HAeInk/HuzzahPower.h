@@ -26,7 +26,11 @@ inline bool powerDown() {
 }  // namespace radio
 
 namespace tapWake {
+#if defined(ARDUINO_FEATHERS3NEO)
+constexpr auto pin = GPIO_NUM_18;  // A1 on the FeatherS3 Neo
+#else
 constexpr auto pin = GPIO_NUM_25;  // A1 on the original HUZZAH32
+#endif
 inline bool begin() {
   // EXT0 leaves the pad in RTC mode even if the timer won the race.
   if (rtc_gpio_deinit(pin) != ESP_OK) return false;
@@ -42,13 +46,26 @@ inline bool asserted() { return digitalRead(pin) == HIGH; }
 // ESP Timer (the source of millis) accounts for elapsed time on wake.
 class ProcessorPower {
  public:
-  void begin() { enabled = true; }
+  void begin() {
+#if defined(ARDUINO_FEATHERS3NEO)
+    pinMode(VBUS_SENSE, INPUT);
+#endif
+    enabled = true;
+  }
   bool available() const { return enabled; }
+  bool canSleep() const {
+#if defined(ARDUINO_FEATHERS3NEO)
+    // Native USB Serial/JTAG loses its clock even in manual light sleep.
+    return enabled && digitalRead(VBUS_SENSE) == LOW;
+#else
+    return enabled;
+#endif
+  }
 
   // Returns only when arming fails or sleep is rejected. Do not force a
   // reset if the IMU latches a tap between checking the pin and sleeping.
   void tryDeepSleep(uint32_t ms, bool listen) {
-    if (!enabled || WiFi.getMode() != WIFI_OFF || (listen && tapWake::asserted()) ||
+    if (!canSleep() || WiFi.getMode() != WIFI_OFF || (listen && tapWake::asserted()) ||
         esp_sleep_enable_timer_wakeup(uint64_t(ms) * 1000) != ESP_OK) return;
     if (listen && (rtc_gpio_pullup_dis(tapWake::pin) != ESP_OK ||
                    rtc_gpio_pulldown_en(tapWake::pin) != ESP_OK ||
@@ -65,7 +82,7 @@ class ProcessorPower {
     if (listen && tapWake::asserted()) return;
     // Do not suspend active network sessions, or sleep for the short
     // BUSY callback. A rejected sleep must not turn into a busy loop.
-    if (enabled && ms >= 10 && WiFi.getMode() == WIFI_OFF &&
+    if (ms >= 10 && canSleep() && WiFi.getMode() == WIFI_OFF &&
         esp_sleep_enable_timer_wakeup(uint64_t(ms) * 1000) == ESP_OK &&
         (!listen || esp_sleep_enable_gpio_wakeup() == ESP_OK)) {
       const auto result = esp_light_sleep_start();
