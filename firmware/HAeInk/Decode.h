@@ -49,6 +49,20 @@ inline bool door(JsonVariantConst state, char (&out)[7]) {
   return readText(state, out) && (!out[0] || state == "closed" || state == "open");
 }
 
+inline bool light(JsonVariantConst state, char (&out)[4]) {
+  return readText(state, out) && (!out[0] || state == "on" || state == "off");
+}
+
+inline bool extraStates(JsonVariantConst doors, JsonVariantConst lights, Snapshot& out) {
+  // The broker can still hold an original v1 snapshot during an upgrade.
+  if (doors["back"].isUnbound() && doors["fridge"].isUnbound() && lights.isUnbound()) {
+    out.doors[2][0] = out.doors[3][0] = out.lights[0][0] = out.lights[1][0] = 0;
+    return true;
+  }
+  return door(doors["back"], out.doors[2]) && door(doors["fridge"], out.doors[3]) &&
+         light(lights["plants"], out.lights[0]) && light(lights["i_love_lamp"], out.lights[1]);
+}
+
 inline bool lock(JsonVariantConst state, char (&out)[10]) {
   return readText(state, out) && (!out[0] || state == "locked" || state == "unlocked" ||
          state == "locking" || state == "unlocking" || state == "jammed" ||
@@ -89,6 +103,7 @@ inline bool decodeSnapshot(const uint8_t* payload, size_t length, Snapshot& out)
          pair(rooms["kitchen"], out.rooms[0], true) && pair(rooms["lab"], out.rooms[1], true) &&
          pair(rooms["garage"], out.rooms[2], true) &&
          door(doors["front"], out.doors[0]) && door(doors["side"], out.doors[1]) &&
+         extraStates(doors, data["lights"], out) &&
          lock(locks["front"], out.locks[0]) && lock(locks["side"], out.locks[1]) &&
          lock(locks["back"], out.locks[2]);
 }

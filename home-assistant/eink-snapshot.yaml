@@ -18,7 +18,7 @@ actions:
     response_variable: daily
     continue_on_error: true
 
-  - alias: Publish current conditions, room readings and entry states
+  - alias: Publish current conditions, room readings, doors, locks and lights
     action: mqtt.publish
     data:
       topic: eink/home/v1/snapshot
@@ -89,11 +89,17 @@ actions:
           },
           'doors': {
             'front': positions.get(states('binary_sensor.living_room_front_door_sensor')),
-            'side': positions.get(states('binary_sensor.stairs_side_door_sensor2'))
+            'side': positions.get(states('binary_sensor.stairs_side_door_sensor2')),
+            'back': positions.get(states('binary_sensor.sonoff_snzb_04pr2')),
+            'fridge': positions.get(states('binary_sensor.kitchen_refrigerator'))
           },
           'locks': {
             'front': known('lock.touchscreen_deadbolt_z_wave_plus'),
             'side': known('lock.stairs_side_lock'),
             'back': known('lock.kitchen_rear_door')
+          },
+          'lights': {
+            'plants': known('switch.kitchen_kitchen_smart_plug'),
+            'i_love_lamp': known('switch.living_room_i_love_lamp')
           }
         } | to_json }}

@@ -16,6 +16,7 @@ struct Snapshot {
   int16_t outdoor;
   int16_t forecast[2][2];  // today, tomorrow: high and low in F
   int16_t rooms[3][2];     // kitchen, lab, garage: F and RH
-  char doors[2][7];        // front and side only
+  char doors[4][7];        // front, side, back and fridge
   char locks[3][10];       // front, side and back
+  char lights[2][4];       // plants and I Love Lamp
 };

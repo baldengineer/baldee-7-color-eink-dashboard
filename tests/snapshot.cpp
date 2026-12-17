@@ -1,0 +1,71 @@
+// Host test. Compile as C++17 with ArduinoJson 7's src directory on the include path.
+#include <cassert>
+#include <cstdio>
+#include <cstring>
+#include <string>
+#include "../firmware/HAeInk/Decode.h"
+
+int main() {
+  JsonDocument data;
+  assert(!deserializeJson(data, R"({
+    "v":1,"ts":1800000000,"date":"Friday, January 15","time":"2:00 AM",
+    "weather":{"condition":"sunny","temp_f":72,"today":[75,55],"tomorrow":[73,51]},
+    "rooms":{"kitchen":[70,45],"lab":[69,40],"garage":[65,52]},
+    "doors":{"front":"closed","side":"open","back":"open","fridge":"closed"},
+    "locks":{"front":"locked","side":"unlocked","back":"locked"},
+    "lights":{"plants":"on","i_love_lamp":"off"}
+  })"));
+  Snapshot sample{};
+  auto decode = [&] {
+    std::string payload;
+    serializeJson(data, payload);
+    return decodeSnapshot(reinterpret_cast<const uint8_t*>(payload.data()), payload.size(), sample);
+  };
+  auto unknown = [&] {
+    assert(!sample.doors[2][0] && !sample.doors[3][0]);
+    assert(!sample.lights[0][0] && !sample.lights[1][0]);
+    assert(!strcmp(sample.locks[2], "locked"));
+  };
+
+  assert(decode());
+  assert(!strcmp(sample.doors[2], "open") && !strcmp(sample.doors[3], "closed"));
+  assert(!strcmp(sample.lights[0], "on") && !strcmp(sample.lights[1], "off"));
+
+  // A retained snapshot from the original publisher must clear previous readings.
+  data["doors"].remove("back");
+  data["doors"].remove("fridge");
+  data.remove("lights");
+  assert(decode());
+  unknown();
+
+  data["doors"]["back"] = "closed";
+  assert(!decode());
+  data["doors"]["fridge"] = "open";
+  assert(!decode());
+  data["lights"]["plants"] = "off";
+  assert(!decode());
+  data["lights"]["i_love_lamp"] = "on";
+  assert(decode());
+  assert(!strcmp(sample.doors[2], "closed") && !strcmp(sample.doors[3], "open"));
+  assert(!strcmp(sample.lights[0], "off") && !strcmp(sample.lights[1], "on"));
+
+  data["doors"]["back"] = nullptr;
+  data["doors"]["fridge"] = nullptr;
+  data["lights"]["plants"] = nullptr;
+  data["lights"]["i_love_lamp"] = nullptr;
+  assert(decode());
+  unknown();
+
+  data["doors"]["back"] = "locked";
+  assert(!decode());
+  data["doors"]["back"] = nullptr;
+  data["doors"]["fridge"] = "on";
+  assert(!decode());
+  data["doors"]["fridge"] = nullptr;
+  data["lights"]["plants"] = "bad";
+  assert(!decode());
+  data["lights"]["plants"] = nullptr;
+  data["lights"]["i_love_lamp"] = false;
+  assert(!decode());
+  std::puts("Snapshot door and light tests passed.");
+}

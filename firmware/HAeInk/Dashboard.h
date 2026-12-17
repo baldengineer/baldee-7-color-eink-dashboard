@@ -161,7 +161,7 @@ inline void entryState(Adafruit_GFX& c, const char* state, int x, int y, View vi
       lockIcon(c, x, y - 9, locked, 2);
       return;
     }
-    lockIcon(c, x - 37, y - 13, locked);
+    lockIcon(c, x - 37, y - 11, locked);
   }
   char text[10] = "?";
   if (*state) strcpy(text, state);  // validated HA door or lock state
@@ -173,28 +173,53 @@ inline void entryState(Adafruit_GFX& c, const char* state, int x, int y, View vi
 
 static const char* const entries[] = {"Front", "Side", "Back"};
 
+inline void lightState(Adafruit_GFX& c, const char* state, int x, int y) {
+  if (!*state) {
+    label(c, large, "?", x, y);
+    return;
+  }
+  const bool on = strcmp(state, "on") == 0;
+  const int bulb = x - 37;
+  c.fillCircle(bulb, y - 17, 12, GxEPD_BLACK);
+  c.fillRect(bulb - 6, y - 9, 13, 7, GxEPD_BLACK);
+  c.fillCircle(bulb, y - 17, 9, on ? GxEPD_YELLOW : GxEPD_WHITE);
+  c.fillRect(bulb - 4, y, 9, 3, GxEPD_BLACK);
+  label(c, large, on ? "On" : "Off", x - 10, y, GxEPD_BLACK, Align::Left);
+}
+
 inline void entryTable(Adafruit_GFX& c, const Snapshot& s, bool stale) {
-  c.fillRect(15, 215, 570, 40, stale ? GxEPD_RED : GxEPD_BLACK);
+  c.fillRect(15, 208, 570, 30, stale ? GxEPD_RED : GxEPD_BLACK);
   if (stale) {
-    label(c, bold, "STALE", 300, 243, GxEPD_WHITE);
-    label(c, large, "Entry states hidden", 300, 331);
+    label(c, bold, "STALE", 300, 232, GxEPD_WHITE);
+    label(c, large, "Door and light states hidden", 300, 331);
     label(c, body, "Check Home Assistant", 300, 372);
     c.drawFastHLine(15, 431, 570, GxEPD_BLACK);
     return;
   }
 
   constexpr int entryX = 32, doorX = 188, lockX = 402;
-  label(c, bold, "ENTRY", entryX, 243, GxEPD_WHITE, Align::Left);
-  label(c, bold, "DOOR", doorX, 243, GxEPD_WHITE, Align::Left);
-  label(c, bold, "LOCK", lockX, 243, GxEPD_WHITE, Align::Left);
+  label(c, bold, "ENTRY", entryX, 232, GxEPD_WHITE, Align::Left);
+  label(c, bold, "DOOR", doorX, 232, GxEPD_WHITE, Align::Left);
+  label(c, bold, "LOCK", lockX, 232, GxEPD_WHITE, Align::Left);
   for (int i = 0; i < 3; ++i) {
-    const int y = 297 + 59 * i;
-    c.drawFastHLine(15, y + 16, 570, GxEPD_BLACK);
+    const int y = 270 + 43 * i;
+    if (i) c.drawFastHLine(15, y - 32, 570, GxEPD_BLACK);
     label(c, large, entries[i], entryX, y, GxEPD_BLACK, Align::Left);
-    if (i < 2) entryState(c, s.doors[i], doorX, y, View::Dashboard);
-    else c.fillRect(doorX, y - 14, 32, 3, GxEPD_BLACK);  // no back contact
+    entryState(c, s.doors[i], doorX, y, View::Dashboard);
     entryState(c, s.locks[i], lockX, y, View::Dashboard);
   }
+
+  c.fillRect(15, 367, 570, 28, GxEPD_BLACK);
+  label(c, bold, "FRIDGE", 110, 388, GxEPD_WHITE);
+  label(c, bold, "PLANTS", 300, 388, GxEPD_WHITE);
+  label(c, bold, "I LOVE LAMP", 490, 388, GxEPD_WHITE);
+  constexpr int bottom = 428;
+  const char* fridge = s.doors[3];
+  const bool open = strcmp(fridge, "open") == 0;
+  label(c, large, !*fridge ? "?" : open ? "Open" : "Closed", 110, bottom,
+        open ? GxEPD_RED : GxEPD_BLACK);
+  lightState(c, s.lights[0], 300, bottom);
+  lightState(c, s.lights[1], 490, bottom);
 }
 
 inline void climatePanel(Adafruit_GFX& c, const FrameClimate& local) {
@@ -263,8 +288,7 @@ inline void entryView(Adafruit_GFX& c, const Snapshot& s, Screen mode, const Fra
       if (i) c.drawFastVLine(x - 95, 120, 153, GxEPD_BLACK);
       label(c, bold, entries[i], x, 142);
       entryState(c, s.locks[i], x, 207, View::Entries);
-      if (i == 2) label(c, body, "No contact", x, 269);
-      else if (!s.doors[i][0]) label(c, body, "Door ?", x, 269);
+      if (!s.doors[i][0]) label(c, body, "Door ?", x, 269);
       else if (strcmp(s.doors[i], "closed") == 0) label(c, body, "Door closed", x, 269);
       else label(c, bold, "Door open", x, 269, GxEPD_RED);
     }

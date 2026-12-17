@@ -138,6 +138,17 @@ bool validDoor(JsonVariantConst state) {
   return missing(state) || state == "open" || state == "closed";
 }
 
+bool validLight(JsonVariantConst state) {
+  return missing(state) || state == "on" || state == "off";
+}
+
+bool validExtraStates(JsonVariantConst doors, JsonVariantConst lights) {
+  if (doors["back"].isUnbound() && doors["fridge"].isUnbound() && lights.isUnbound())
+    return true;  // original v1 snapshot
+  return validDoor(doors["back"]) && validDoor(doors["fridge"]) &&
+         validLight(lights["plants"]) && validLight(lights["i_love_lamp"]);
+}
+
 bool validLock(JsonVariantConst state) {
   return missing(state) || state == "locked" || state == "unlocked" ||
          state == "locking" || state == "unlocking" || state == "jammed" ||
@@ -158,6 +169,7 @@ bool validSnapshot(JsonVariantConst data) {
          validPair(rooms["kitchen"], true) && validPair(rooms["lab"], true) &&
          validPair(rooms["garage"], true) &&
          validDoor(doors["front"]) && validDoor(doors["side"]) &&
+         validExtraStates(doors, data["lights"]) &&
          validLock(locks["front"]) && validLock(locks["side"]) && validLock(locks["back"]);
 }
 

@@ -1,6 +1,6 @@
 # BaldEE 7-Color eInk Dashboard
 
-An Arduino Uno R4 WiFi displays Home Assistant data on a 5.65-inch Waveshare seven-color e-paper module. The dashboard shows current outdoor conditions on the left and the garage temperature on the right. The full-width table below shows the status of all three deadbolts and the front and side door contacts. Optional Modulino sensors add local temperature and humidity, a temperature graph, and knock controls for switching views and refreshing.
+An Arduino Uno R4 WiFi displays Home Assistant data on a 5.65-inch Waveshare seven-color e-paper module. The dashboard shows current outdoor conditions on the left and the garage temperature on the right. The table below shows the door contact and deadbolt for each of the front, side and back doors. The bottom row shows the fridge door and the Plants and I Love Lamp lights. Optional Modulino sensors add local temperature and humidity, a temperature graph, and knock controls for switching views and refreshing.
 
 For the 3.3 V boards, follow the wiring and build guide for the [Unexpected Maker FeatherS3 Neo](firmware/FeatherS3Neo/README.md), [Adafruit HUZZAH ESP8266 Feather or breakout](HUZZAH8266.md), or [original Adafruit HUZZAH32](HUZZAH32.md). All use the same Home Assistant snapshot. The instructions below cover the Uno.
 
@@ -30,7 +30,7 @@ The display ignores single taps and sequences of four or more taps.
    With USB disconnected, daisy-chain [Modulino Thermo](https://docs.arduino.cc/resources/datasheets/ABX00103-datasheet.pdf) and [Modulino Movement](https://docs.arduino.cc/tutorials/modulino-movement/how-movement/) from the Uno's 3.3 V Qwiic connector (`Wire1`). Leave Thermo's address jumper at its factory setting. Mount Movement firmly to the frame and position Thermo where room air can circulate away from the Uno's heat. Either module works independently. The sketch uses the board's Wire library directly.
 
 2. **Prepare the Arduino environment.** Install the Arduino UNO R4 Boards package and the GxEPD2, Adafruit GFX, Adafruit BusIO, ArduinoMqttClient, and ArduinoJson 7 libraries.
-3. **Configure Home Assistant.** Connect the MQTT integration to your broker. Paste [the snapshot automation](home-assistant/eink-snapshot.yaml) into the YAML editor for a single automation. Replace both occurrences of `weather.home` and the sensor and lock entity IDs with yours. Keep the JSON keys used by [the decoder](firmware/HAeInk/Decode.h) unchanged. To rename rooms or entries on screen, edit [Dashboard.h](firmware/HAeInk/Dashboard.h). Save the automation and run its actions once to publish the first snapshot.
+3. **Configure Home Assistant.** Connect the MQTT integration to your broker. Paste [the snapshot automation](home-assistant/eink-snapshot.yaml) into the YAML editor for a single automation. Replace both occurrences of `weather.home` and the sensor, lock and light switch entity IDs with yours. Plants uses the Kitchen Smart Plug in the example. Keep the JSON keys used by [the decoder](firmware/HAeInk/Decode.h) unchanged. To rename rooms or entries on screen, edit [Dashboard.h](firmware/HAeInk/Dashboard.h). Save the automation and run its actions once to publish the first snapshot.
 4. **Configure the Uno.** Copy the entire [HAeInk sketch folder](firmware/HAeInk) to a private location outside the repository and any synced folders. Create `arduino_secrets.h` beside `HAeInk.ino` in that copy. Use the example below and adjust the port and TLS setting for your broker. Keep the header and compiled firmware private.
 
    ```cpp
@@ -49,13 +49,13 @@ The display ignores single taps and sequences of four or more taps.
 
 **After a long power outage, the first verified snapshot can draw immediately.** The Uno uses network time and the saved panel sleep time to work out how much of the refresh interval remains. Without reliable timing, the waits start at boot. If no verified snapshot arrives, the previous image stays visible for three minutes before `WAITING FOR DATA` appears, unless you request an earlier redraw by tapping. A full update took about 19 seconds on the bench.
 
-The top bar shows the snapshot date and the local Thermo reading in blue. The small circle fills clockwise from the top by one sixtieth for each minute past the hour in the Home Assistant snapshot. It is empty on the hour, a quarter full at :15 and half full at :30. Once the sample is 35 minutes old, the next refresh replaces the circle with a red `STALE` warning and hides entry states in both views.
+The top bar shows the snapshot date and the local Thermo reading in blue. The small circle fills clockwise from the top by one sixtieth for each minute past the hour in the Home Assistant snapshot. It is empty on the hour, a quarter full at :15 and half full at :30. Once the sample is 35 minutes old, the next refresh replaces the circle with a red `STALE` warning and hides door, lock and light states in both views.
 
 The HUZZAH32 and FeatherS3 Neo also show battery voltage sampled once per redraw, including manual redraws. The field stays blank if the board lacks battery sensing or the reading is invalid. With USB alone the charger can produce a plausible voltage, so only use this reading with a battery connected.
 
-The panel keeps its last image even without power. Check Home Assistant directly for current door and lock states.
+An open door appears in red. A yellow bulb means the light is on. A question mark means the reading is unavailable. Older snapshots show `?` for the back and fridge contacts and both lights until the updated automation publishes. The panel keeps its last image even without power. Check Home Assistant directly for current states.
 
-Entry Check counts confirmed locked deadbolts and shows the front and side door contacts separately. The back door has no contact. The graph stores the latest frame temperature in each 15-minute interval for six hours. It starts with one point after reset. Gaps indicate missing readings. Humidity is the current relative humidity at the frame.
+Entry Check counts confirmed locked deadbolts and shows each door contact separately. The graph stores the latest frame temperature in each 15-minute interval for six hours. It starts with one point after reset. Gaps indicate missing readings. Humidity is the current relative humidity at the frame.
 
 ### Tap timing and feedback
 
