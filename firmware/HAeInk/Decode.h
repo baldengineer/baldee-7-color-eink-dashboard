@@ -100,9 +100,10 @@ inline bool decodeSnapshot(const uint8_t* payload, size_t length, Snapshot& out)
   const auto lit = data["garage_lit"];
   if (!lit.isNull() && !lit.is<bool>()) return false;
   out.garageLit = lit | false;
-  const auto pickup = data["pickup"];
-  out.pickup[0] = 0;
-  if (!pickup.isUnbound() && !readText(pickup, out.pickup)) return false;
+  // Ignore the old pickup text, including in retained pre-upgrade snapshots.
+  const auto footer = data["footer"];
+  out.footer[0] = 0;
+  if (!footer.isNull() && footer != "" && !readText(footer, out.footer)) return false;
   // A retained v1 snapshot without a week still has the full date.
   // Future event codes fall back to the weekday initial on older firmware.
   const auto week = data["week"];

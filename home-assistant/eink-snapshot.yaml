@@ -1,7 +1,7 @@
 alias: E-paper dashboard snapshot
 description: >-
   Publish a retained e-paper snapshot at startup and every 15 minutes.
-  Temperatures are in Fahrenheit. Missing readings and reminders are JSON null.
+  Temperatures are in Fahrenheit. Missing readings and the unused footer are JSON null.
 mode: single
 triggers:
   - trigger: homeassistant
@@ -71,8 +71,7 @@ actions:
         {% set garage_lux = states('sensor.garage_baldsense_garage_estimated_illuminance') %}
         {% set plant_lux = states('sensor.trisensor_illuminance') %}
 
-        {# Each box shows the next occurrence of that weekday, starting today.
-           Keep the Tuesday exception for text reminders only. #}
+        {# Each box shows the next occurrence of that weekday, starting today. #}
         {% set pickups = states('sensor.chicago_cart_pickups').split(', ') %}
         {% set weekday = sampled.isoweekday() % 7 %}
         {% set week = namespace(codes='') %}
@@ -83,21 +82,6 @@ actions:
           {% set code = 'B' if trash and recycle else 'T' if trash else 'R' if recycle else '.' %}
           {% set week.codes = week.codes ~ code %}
         {% endfor %}
-        {% set reminder = namespace(lines=[], previous=none) %}
-        {% for offset, when in [(0, 'today'), (1, 'tomorrow')] %}
-          {% set slot = (weekday + offset) % 7 %}
-          {% set recycle = week.codes[slot] in ['R', 'B'] %}
-          {% set trash = slot != 2 and week.codes[slot] in ['T', 'B'] %}
-          {% if recycle or trash %}
-            {% set carts = 'Recycling + trash' if recycle and trash else 'Recycling' if recycle else 'Trash' %}
-            {% if carts == reminder.previous %}
-              {% set reminder.lines = [carts ~ ' today and tomorrow'] %}
-            {% else %}
-              {% set reminder.lines = reminder.lines + [carts ~ ' ' ~ when] %}
-            {% endif %}
-            {% set reminder.previous = carts %}
-          {% endif %}
-        {% endfor %}
         {{ {
           'v': 1,
           'ts': as_timestamp(sampled) | int,
@@ -106,7 +90,7 @@ actions:
           'weekday': weekday,
           'week': week.codes,
           'time': sampled.strftime('%-I:%M %p'),
-          'pickup': reminder.lines | join(' / ') or none,
+          'footer': none,
           'weather': {
             'condition': known(weather),
             'temp_f': to_f(state_attr(weather, 'temperature'), unit) if has_value(weather) else none,

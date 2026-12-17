@@ -31,7 +31,7 @@ int main() {
   assert(!strcmp(sample.doors[2], "open") && !strcmp(sample.doors[3], "closed"));
   assert(!strcmp(sample.lights[0], "on") && !strcmp(sample.lights[1], "off"));
   assert(!sample.garageLit);
-  assert(!sample.pickup[0]);
+  assert(!sample.footer[0]);
   assert(!sample.week[0] && !sample.shortDate[0]);
 
   data["week"] = "T..B.R.";
@@ -60,20 +60,25 @@ int main() {
   data.remove("short_date");
   assert(decode() && !sample.week[0] && !sample.shortDate[0]);
 
-  data["pickup"] = "Recycling today  /  Trash tomorrow";
-  assert(decode() && !strcmp(sample.pickup, "Recycling today  /  Trash tomorrow"));
-  data["pickup"] = nullptr;
-  assert(decode() && !sample.pickup[0]);
-  data["pickup"] = 1;
+  data["pickup"] = "Recycling today / Trash tomorrow";
+  assert(decode() && !sample.footer[0]);
+  data["footer"] = "Rain expected after 5 PM";
+  assert(decode() && !strcmp(sample.footer, "Rain expected after 5 PM"));
+  data["footer"] = nullptr;
+  assert(decode() && !sample.footer[0]);
+  data["footer"] = "";
+  assert(decode() && !sample.footer[0]);
+  data["footer"] = 1;
   assert(!decode());
-  data["pickup"] = "Trash\ntoday";
+  data["footer"] = "Rain\ntoday";
   assert(!decode());
-  data["pickup"] = std::string(48, 'x');
+  data["footer"] = std::string(48, 'x');
   assert(!decode());
-  data["pickup"] = std::string(47, 'x');
-  assert(decode() && strlen(sample.pickup) == 47);
+  data["footer"] = std::string(47, 'x');
+  assert(decode() && strlen(sample.footer) == 47);
+  data.remove("footer");
+  assert(decode() && !sample.footer[0]);
   data.remove("pickup");
-  assert(decode() && !sample.pickup[0]);
 
   data["garage_lit"] = true;
   assert(decode() && sample.garageLit);
@@ -126,5 +131,5 @@ int main() {
   data["lights"]["plants"] = nullptr;
   data["lights"]["i_love_lamp"] = false;
   assert(!decode());
-  std::puts("Snapshot door, light and pickup tests passed.");
+  std::puts("Snapshot door, light, weekday and footer tests passed.");
 }

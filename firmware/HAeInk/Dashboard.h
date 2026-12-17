@@ -245,7 +245,7 @@ inline void weather(Adafruit_GFX& c, const Snapshot& s, Screen mode) {
     label(c, jumbo, icon == Icon::Alert ? "!" : "?", columnX[0], 135);
   }
   temperature(c, snapshotCelsius(s.outdoor), columnX[1], 103, 169);
-  label(c, bold, "Outside", columnX[1], 166);
+  label(c, bold, "Chicago", columnX[1], 166);
   const bool lit = mode == Screen::Fresh && s.garageLit;
   temperature(c, snapshotCelsius(s.rooms[2][0]), lit ? 476 : columnX[2], 103, lit ? 131 : 169);
   label(c, bold, "Garage", columnX[2], 166);
@@ -305,18 +305,17 @@ inline void entryRow(Adafruit_GFX& c, const Snapshot& s, int y) {
 }
 
 inline void statusGrid(Adafruit_GFX& c, const Snapshot& s) {
-  // Tighten the gaps only on pickup days. The last tile ends at y=414
-  // with the reminder, leaving room for the 12 pt font's descenders.
-  const bool reminder = s.pickup[0] != 0;
-  entryRow(c, s, reminder ? 228 : 236);
-  const int y = reminder ? 347 : 361;
+  // Tighten the gaps only when HA supplies a footer message.
+  const bool hasFooter = s.footer[0] != 0;
+  entryRow(c, s, hasFooter ? 228 : 236);
+  const int y = hasFooter ? 347 : 361;
   block(c, columnX[0], y, "Fridge", !strcmp(s.doors[3], "open") ? GxEPD_RED : GxEPD_BLACK);
   fridgeIcon(c, s.doors[3], columnX[0], y);
   block(c, columnX[1], y, "Plants");
   lightIcon(c, s.lights[0], columnX[1], y);
   block(c, columnX[2], y, "I Love Lamp");
   lightIcon(c, s.lights[1], columnX[2], y);
-  if (reminder) label(c, bold, s.pickup, 300, 439, GxEPD_WHITE, Align::Center, 570);
+  if (hasFooter) label(c, bold, s.footer, 300, 439, GxEPD_WHITE, Align::Center, 570);
 }
 
 inline void climatePanel(Adafruit_GFX& c, const FrameClimate& local) {

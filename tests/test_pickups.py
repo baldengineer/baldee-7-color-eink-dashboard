@@ -47,13 +47,10 @@ class PickupTest(unittest.TestCase):
             states=lambda entity: pickups if entity == "sensor.chicago_cart_pickups" else "unknown",
         )
         self.assertLessEqual(len(payload.encode()), 1024)
-        return json.loads(payload)
-
-    def render(self, day, pickups):
-        label = self.payload(day, pickups)["pickup"]
-        if label is not None:
-            self.assertLessEqual(len(label.encode("ascii")), 47)
-        return label
+        data = json.loads(payload)
+        self.assertNotIn("pickup", data)
+        self.assertIsNone(data["footer"])
+        return data
 
     def test_live_feed_shape(self):
         # Include a cancellation, a holiday notice, an unrelated drop-off,
@@ -76,20 +73,8 @@ class PickupTest(unittest.TestCase):
             value_json={"DATA": [{"months": [{"events": events}]}]},
         ).strip()
         self.assertEqual(schedule, "Recycling 2026-12-17, Trash 2026-12-23")
-        self.assertEqual(self.render("2026-12-22", schedule), "Trash tomorrow")
-        self.assertEqual(self.render("2026-12-23", schedule), "Trash today")
-
-    def test_display_window(self):
-        pickups = "Recycling 2026-12-17, Trash 2026-12-22"
-        for day, expected in [
-            ("2026-12-16", "Recycling tomorrow"),
-            ("2026-12-17", "Recycling today"),
-            ("2026-12-18", None),
-            ("2026-12-21", None),
-            ("2026-12-22", None),
-        ]:
-            with self.subTest(day=day):
-                self.assertEqual(self.render(day, pickups), expected)
+        self.assertEqual(self.payload("2026-12-22", schedule)["week"], "...T...")
+        self.assertEqual(self.payload("2026-12-23", schedule)["week"], "...T...")
 
     def test_sunday_first_week(self):
         schedule = "Recycling 2026-12-17, Trash 2026-12-22, Recycling 2026-12-24"
@@ -107,23 +92,27 @@ class PickupTest(unittest.TestCase):
         saturday = self.payload("2026-12-26", schedule)
         self.assertEqual(saturday["weekday"], 6)
         self.assertEqual(saturday["week"], "B....TT")
-        self.assertEqual(saturday["pickup"], "Trash today / Recycling + trash tomorrow")
         sunday = self.payload("2026-12-27", schedule)
         self.assertEqual(sunday["weekday"], 0)
         self.assertEqual(sunday["week"], "B....T.")
 
+    def test_icons_only(self):
+        for carts, code in [("Trash", "T"), ("Recycling", "R"), ("Trash, Recycling", "B")]:
+            with self.subTest(carts=carts):
+                schedule = ", ".join(f"{cart} 2026-12-17" for cart in carts.split(", "))
+                self.assertEqual(self.payload("2026-12-17", schedule)["week"], f"....{code}..")
+
     def test_crossovers(self):
-        self.assertIsNone(self.render("2026-12-17", "unavailable"))
         self.assertEqual(
-            self.render("2026-12-31", "Recycling 2027-01-01, Trash 2027-01-01"),
-            "Recycling + trash tomorrow",
+            self.payload("2026-12-31", "Recycling 2027-01-01, Trash 2027-01-01")["week"],
+            ".....B.",
         )
         self.assertEqual(
-            self.render("2027-01-19", "Recycling 2027-01-19, Trash 2027-01-19, Trash 2027-01-20"),
-            "Recycling today / Trash tomorrow",
+            self.payload("2027-01-19", "Recycling 2027-01-19, Trash 2027-01-19, Trash 2027-01-20")["week"],
+            "..BT...",
         )
         self.assertEqual(
-            self.render("2027-03-14", "Recycling 2027-03-15"), "Recycling tomorrow"
+            self.payload("2027-03-14", "Recycling 2027-03-15")["week"], ".R....."
         )
 
 

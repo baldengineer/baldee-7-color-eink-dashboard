@@ -1,9 +1,8 @@
 # Chicago cart reminders
 
-Home Assistant supplies the weekday row on both views and the optional
-text reminder under the main dashboard. The panel shows white badges on
-black. A yellow underline identifies today, even on a pickup day. Stale
-and waiting screens hide the weekday row and reminders.
+Home Assistant supplies the weekday row on both views. The panel shows
+white badges on black. A yellow underline identifies today, even on a
+pickup day. Stale and waiting screens hide the weekday row and footer.
 
 The [Chicago residential collection page](https://www.chicago.gov/city/en/sites/chicago-recycles/home/residential-recycling.html)
 uses Recycle Coach. Get the exact address match once and keep only the service
@@ -48,10 +47,10 @@ The boxes always run Sunday through Saturday. For example, on Saturday
 the leftmost box shows tomorrow. Tuesday trash gets an icon like any
 other pickup. A missing schedule leaves all seven initials visible.
 
-The separate `pickup` text covers only today and tomorrow. Recycling
-always qualifies. The text skips regular Tuesday trash pickups.
-A Wednesday pickup reads **Trash tomorrow** on Tuesday
-and **Trash today** on Wednesday.
+Pickup information appears only in the weekday boxes. The main dashboard
+uses the available space for the badges. For other messages, set `footer`
+in the snapshot automation. A fresh message appears below the badges.
+The firmware ignores the old `pickup` text in retained snapshots.
 
 ## MQTT fields
 
@@ -64,7 +63,7 @@ within the existing 1024-byte v1 payload. For example, `"..T.R.."` with
 | `week` | Seven printable ASCII characters, Sunday first. `.` shows the initial, `T` a white can on black, `R` a white bin on blue, and `B` both icons in a split box. |
 | `weekday` | Integer from 0 (Sunday) through 6 (Saturday). Send together with `week`. |
 | `short_date` | Compact date beside the boxes, up to eight printable ASCII characters. |
-| `pickup` | Reminder text, 1–47 printable ASCII characters, or JSON null. |
+| `footer` | Optional message, up to 47 printable ASCII characters. Missing, empty or null leaves the footer hidden. |
 
 The full `date` remains available for older firmware and stale screens.
 The panel uses it when the publisher omits the week. Additional event
