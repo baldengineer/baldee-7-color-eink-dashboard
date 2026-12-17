@@ -53,7 +53,9 @@ The top bar shows the snapshot date and the local Thermo reading in blue. The sm
 
 The HUZZAH32 and FeatherS3 Neo sample battery voltage once per redraw, including manual redraws. The voltage turns red when the measured value is 3.50 V or lower and stays black above that threshold. The field stays blank if the board lacks battery sensing or the reading is invalid. With USB alone the charger can produce a plausible voltage, so only use this reading with a battery connected.
 
-Temperatures are in Fahrenheit. A red name means the door is open. The lock icon independently shows locked (green) or unlocked (red). Three orange dots mean the lock is moving, and a red warning triangle means it is jammed. A yellow bulb means the light is on. A `?` next to a door name marks an unavailable contact. A `?` in place of an icon marks an unavailable device reading. The panel keeps its last image even without power. Check Home Assistant directly for current states.
+All displayed temperatures are in Celsius. The firmware converts the outdoor and garage readings from the Fahrenheit values in the v1 MQTT snapshot. The frame sensor and its six-hour graph use Celsius directly.
+
+A red name means the door is open. The lock icon independently shows locked (green) or unlocked (red). Three orange dots mean the lock is moving, and a red warning triangle means it is jammed. A yellow bulb means the light is on. A `?` next to a door name marks an unavailable contact. A `?` in place of an icon marks an unavailable device reading. The panel keeps its last image even without power. Check Home Assistant directly for current states.
 
 Entry Check counts confirmed locked deadbolts and shows each door contact separately. The graph stores the latest frame temperature in each 15-minute interval for six hours. It starts with one point after reset. Gaps indicate missing readings. Humidity is the current relative humidity at the frame.
 

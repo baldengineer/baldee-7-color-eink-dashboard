@@ -108,7 +108,7 @@ void panel(uint32_t start) {
   climate.record(start, 18, 45);
   climate.record(start + 2 * kDayMs, 21, 50);
   for (int i = 0; i < FrameClimate::slots - 1; ++i) assert(climate.history[i] == kUnknown);
-  assert(climate.history[FrameClimate::slots - 1] == 698);
+  assert(climate.history[FrameClimate::slots - 1] == 210);
 }
 
 void gesturesDuringNetwork(uint32_t start) {

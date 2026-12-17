@@ -4,7 +4,7 @@
 #include "Snapshot.h"
 
 // Keep local readings independent of the age and availability of HA data.
-// Each slot holds the latest reading in a 15-minute interval, in tenths of °F.
+// Each slot holds the latest reading in a 15-minute interval, in tenths of °C.
 struct FrameClimate {
   static constexpr int slots = 25;
   static constexpr uint32_t intervalMs = 15UL * 60 * 1000;
@@ -26,10 +26,10 @@ struct FrameClimate {
     }
     celsius = temperatureC;
     humidity = rh;
-    history[slots - 1] = isfinite(celsius) ? int16_t(roundf(celsius * 18 + 320)) : kUnknown;
+    history[slots - 1] = isfinite(celsius) ? int16_t(roundf(celsius * 10)) : kUnknown;
   }
 
-  int16_t degreesF() const {
-    return isfinite(celsius) ? int16_t(roundf(celsius * 1.8f + 32)) : kUnknown;
+  int16_t degreesC() const {
+    return isfinite(celsius) ? int16_t(roundf(celsius)) : kUnknown;
   }
 };

@@ -344,26 +344,26 @@ void sampleChanges() {
 void climateHistory() {
   FrameClimate c;
   constexpr uint32_t quarter = 15 * 60 * 1000, sixHours = 24 * quarter;
-  assert(c.degreesF() == kUnknown && std::isnan(c.humidity));
+  assert(c.degreesC() == kUnknown && std::isnan(c.humidity));
   for (auto value : c.history) assert(value == kUnknown);
   c.record(0, 0, 0);
-  assert(c.degreesF() == 32 && c.humidity == 0);
+  assert(c.degreesC() == 0 && c.humidity == 0);
   c.record(quarter - 1, 21.25f, 55);
-  assert(c.degreesF() == 70 && c.history[24] == 703);
+  assert(c.degreesC() == 21 && c.history[24] == 213);
   c.record(quarter, NAN, NAN);
-  assert(c.degreesF() == kUnknown && std::isnan(c.humidity));
-  assert(c.history[23] == 703 && c.history[24] == kUnknown);
+  assert(c.degreesC() == kUnknown && std::isnan(c.humidity));
+  assert(c.history[23] == 213 && c.history[24] == kUnknown);
   c.record(sixHours, -10, 50);
-  assert(c.history[0] == 703 && c.history[24] == 140);
+  assert(c.history[0] == 213 && c.history[24] == -100 && c.degreesC() == -10);
   for (int i = 1; i < 24; ++i) assert(c.history[i] == kUnknown);
   c.record(2 * sixHours + quarter, 25, NAN);
   for (int i = 0; i < 24; ++i) assert(c.history[i] == kUnknown);
-  assert(c.history[24] == 770 && c.degreesF() == 77);
+  assert(c.history[24] == 250 && c.degreesC() == 25);
 
   c.record(UINT32_MAX, 5, 40);
   const uint32_t next = c.slotStart + quarter;
   c.record(next, 10, 45);
-  assert(c.history[23] == 410 && c.history[24] == 500);
+  assert(c.history[23] == 50 && c.history[24] == 100);
 }
 
 void sensorSamples() {

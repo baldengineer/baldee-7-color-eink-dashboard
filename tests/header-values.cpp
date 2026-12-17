@@ -5,6 +5,13 @@
 #include "../firmware/HAeInk/HeaderValues.h"
 
 int main() {
+  assert(dashboard::snapshotCelsius(kUnknown) == kUnknown);
+  assert(dashboard::snapshotCelsius(32) == 0);
+  assert(dashboard::snapshotCelsius(72) == 22);
+  assert(dashboard::snapshotCelsius(81) == 27);
+  assert(dashboard::snapshotCelsius(31) == -1);
+  assert(dashboard::snapshotCelsius(-40) == -40);
+
   Snapshot sample{};
   assert(dashboard::snapshotMinute(sample, Screen::Fresh) == -1);
   // Deliberately keep the UTC timestamp fixed. The display uses the
@@ -30,5 +37,5 @@ int main() {
   assert(dashboard::batteryLabel(3.702f, label) && !strcmp(label, "3.70 V"));
   assert(dashboard::batteryLabel(3.998f, label) && !strcmp(label, "4.00 V"));
   assert(dashboard::batteryLabel(4.086f, label) && !strcmp(label, "4.09 V"));
-  std::puts("Snapshot minute and battery label tests passed.");
+  std::puts("Celsius, snapshot minute and battery label tests passed.");
 }

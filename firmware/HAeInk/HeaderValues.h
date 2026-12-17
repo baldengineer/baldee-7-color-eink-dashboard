@@ -7,6 +7,12 @@
 
 namespace dashboard {
 
+// The v1 MQTT snapshot carries whole degrees Fahrenheit.
+inline int16_t snapshotCelsius(int16_t fahrenheit) {
+  if (fahrenheit == kUnknown) return kUnknown;
+  return int16_t(roundf((fahrenheit - 32) * 5.0f / 9.0f));
+}
+
 // Use the snapshot's local time, including in zones offset from UTC by
 // part of an hour. A missing minute is different from an empty pie at :00.
 inline int snapshotMinute(const Snapshot& sample, Screen mode) {

@@ -75,13 +75,13 @@ inline void minutePie(Adafruit_GFX& c, int minute) {
   }
 }
 
-inline void header(Adafruit_GFX& c, const Snapshot& s, Screen mode, int16_t localF,
+inline void header(Adafruit_GFX& c, const Snapshot& s, Screen mode, int16_t localC,
                    float batteryVoltage) {
   const bool waiting = mode == Screen::Waiting;
   const bool stale = mode == Screen::Stale;
   label(c, bold, waiting ? "Waiting for data" : s.date, 15, 36, GxEPD_BLACK, Align::Left, 316);
   char value[7] = "?";
-  if (localF != kUnknown) snprintf(value, sizeof(value), "%d", int(localF));
+  if (localC != kUnknown) snprintf(value, sizeof(value), "%d", int(localC));
   const int right = 385 + (int(measure(c, bold, value).w) - 26) / 2;
   label(c, bold, value, right, 36, GxEPD_BLUE, Align::Right);
   c.drawCircle(right + 5, 22, 3, GxEPD_BLUE);
@@ -126,9 +126,9 @@ inline void weather(Adafruit_GFX& c, const Snapshot& s) {
     label(c, jumbo, icon == Icon::Alert ? "!" : "?", 73, 151);
   }
   constexpr int centerY = 132;
-  temperature(c, s.outdoor, 229, centerY);
+  temperature(c, snapshotCelsius(s.outdoor), 229, centerY);
   c.fillRect(325, 80, 2, 104, GxEPD_BLACK);
-  temperature(c, s.rooms[2][0], 456, centerY);
+  temperature(c, snapshotCelsius(s.rooms[2][0]), 456, centerY);
 }
 
 inline void lockIcon(Adafruit_GFX& c, int x, int y, bool locked, int scale = 1) {
@@ -256,7 +256,7 @@ inline void climatePanel(Adafruit_GFX& c, const FrameClimate& local) {
     label(c, body, "Thermo unavailable", 217, 388);
     return;
   }
-  // Scale to whole degrees with at least a 2 F span. Keep missing slots
+  // Scale to whole degrees with at least a 2 C span. Keep missing slots
   // blank so a disconnected sensor never appears to hold a constant value.
   low = int(floorf(low / 10.0f));
   high = int(ceilf(high / 10.0f));
@@ -310,7 +310,7 @@ inline void entryView(Adafruit_GFX& c, const Snapshot& s, Screen mode, const Fra
 // never reads the clock, MQTT or live sensors during a frame.
 inline void drawDashboard(Adafruit_GFX& canvas, const Snapshot& sample, Screen mode,
                           View view, const FrameClimate& climate, float batteryVoltage = NAN) {
-  dashboard::header(canvas, sample, mode, climate.degreesF(), batteryVoltage);
+  dashboard::header(canvas, sample, mode, climate.degreesC(), batteryVoltage);
   if (view == View::Entries) {
     dashboard::entryView(canvas, sample, mode, climate);
     return;

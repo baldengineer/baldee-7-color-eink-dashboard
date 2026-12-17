@@ -92,7 +92,7 @@ void wakeGesture(int taps, bool timer, unsigned failures = 0) {
   assert(after.schedule.waitMs(now) == window - elapsed);
   assert(after.dashboard.mode == Screen::Fresh && !after.dashboard.due(now));
   assert(after.dashboard.accept(sample, sample.ts, now) == Verdict::Duplicate);
-  assert(after.climate.history[24] == 770 && after.thermoSampled && after.lastThermo == 1000);
+  assert(after.climate.history[24] == 250 && after.thermoSampled && after.lastThermo == 1000);
   assert(after.epoch == sample.ts && after.syncedAt == 1000 && !after.discoveryPending);
   after.diagnostics.tick(now, after.dashboard.mode);
   char payload[Diagnostics::stateSize];
@@ -222,7 +222,7 @@ void repeatedWakes() {
   if (power::updateSeconds == 900) assert(windows == 6);
   if (power::updateSeconds == 60) assert(windows == 35);
   assert(session.dashboard.mode == Screen::Stale);
-  assert(session.climate.history[22] == 680 && session.climate.history[23] == 680);
+  assert(session.climate.history[22] == 200 && session.climate.history[23] == 200);
 }
 
 void invalidRecords() {
