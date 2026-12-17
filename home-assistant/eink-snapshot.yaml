@@ -69,6 +69,7 @@ actions:
         {% set known = known_state | as_function %}
         {% set positions = {'on': 'open', 'off': 'closed'} %}
         {% set garage_lux = states('sensor.garage_baldsense_garage_estimated_illuminance') %}
+        {% set plant_lux = states('sensor.trisensor_illuminance') %}
         {{ {
           'v': 1,
           'ts': as_timestamp(sampled) | int,
@@ -101,7 +102,7 @@ actions:
             'back': known('lock.kitchen_rear_door')
           },
           'lights': {
-            'plants': known('switch.kitchen_kitchen_smart_plug'),
+            'plants': ('on' if plant_lux | float >= 3000 else 'off') if is_number(plant_lux) else none,
             'i_love_lamp': known('switch.living_room_i_love_lamp')
           }
         } | to_json }}
