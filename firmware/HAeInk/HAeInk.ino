@@ -448,6 +448,11 @@ void servicePanel(bool canStart) {
     syncClock(kGuardMs);
   if (!drawing) return;
   serviceThermo(true);
+  // Freeze one local reading for every page, including offline manual refreshes.
+  float batteryVoltage = NAN;
+#if HA_EINK_ESP32
+  batteryVoltage = readBatteryVoltage();
+#endif
 
   // All pages use the same local readings and Home Assistant sample.
   dashboardState.tick(sessionMs());
@@ -462,7 +467,7 @@ void servicePanel(bool canStart) {
     storageFault();
     return;
   }
-  if (!showFrame(dashboardState.sample, mode, dashboardState.view, climate)) {
+  if (!showFrame(dashboardState.sample, mode, dashboardState.view, climate, batteryVoltage)) {
     diagnostics.fault = true;
     diagnostics.pending = true;
     Serial.println(F("FAULT display stopped. Check BUSY, wiring and supply before reset."));

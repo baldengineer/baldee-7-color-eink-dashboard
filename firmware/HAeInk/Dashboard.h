@@ -2,6 +2,7 @@
 
 #include "Snapshot.h"
 #include "FrameClimate.h"
+#include "HeaderValues.h"
 #include "WeatherIcon.h"
 #include <Fonts/FreeSans12pt7b.h>
 #include <Fonts/FreeSansBold9pt7b.h>
@@ -58,7 +59,24 @@ inline void label(Adafruit_GFX& c, const GFXfont& font, const char* text, int x,
   c.print(text);
 }
 
-inline void header(Adafruit_GFX& c, const Snapshot& s, Screen mode, int16_t localF) {
+// Fill clockwise from twelve o'clock, one six-degree slice per minute.
+inline void minutePie(Adafruit_GFX& c, int minute) {
+  constexpr int x = 557, y = 27, radius = 18;
+  c.fillCircle(x, y, radius, GxEPD_BLACK);
+  c.fillCircle(x, y, radius - 2, GxEPD_WHITE);
+  int px = x, py = y - (radius - 1);
+  for (int m = 1; m <= minute; ++m) {
+    const float angle = m * (6.2831853f / 60);
+    const int nx = x + lroundf((radius - 1) * sinf(angle));
+    const int ny = y - lroundf((radius - 1) * cosf(angle));
+    c.fillTriangle(x, y, px, py, nx, ny, GxEPD_BLACK);
+    px = nx;
+    py = ny;
+  }
+}
+
+inline void header(Adafruit_GFX& c, const Snapshot& s, Screen mode, int16_t localF,
+                   float batteryVoltage) {
   const bool waiting = mode == Screen::Waiting;
   const bool stale = mode == Screen::Stale;
   label(c, bold, waiting ? "Waiting for data" : s.date, 15, 36, GxEPD_BLACK, Align::Left, 316);
@@ -69,10 +87,12 @@ inline void header(Adafruit_GFX& c, const Snapshot& s, Screen mode, int16_t loca
   c.drawCircle(right + 5, 22, 3, GxEPD_BLUE);
   c.drawCircle(right + 5, 22, 2, GxEPD_BLUE);
   label(c, bold, "F", right + 11, 36, GxEPD_BLUE, Align::Left);
-  if (!waiting) {
-    label(c, small, stale ? "STALE" : "AS OF", 444, 34, stale ? GxEPD_RED : GxEPD_BLACK);
-    label(c, bold, s.time, 585, 36, GxEPD_BLACK, Align::Right, 105);
-  }
+  char battery[8];
+  if (batteryLabel(batteryVoltage, battery))
+    label(c, bold, battery, 513, 36, GxEPD_BLACK, Align::Right, 94);
+  const int minute = snapshotMinute(s, mode);
+  if (stale) label(c, small, "STALE", 585, 34, GxEPD_RED, Align::Right);
+  else if (minute >= 0) minutePie(c, minute);
   c.fillRect(15, 54, 570, 3, GxEPD_BLACK);
 }
 
@@ -297,8 +317,8 @@ inline void entryView(Adafruit_GFX& c, const Snapshot& s, Screen mode, const Fra
 // The caller clears each page to white and disables wrapping. The renderer
 // never reads the clock, MQTT or live sensors during a frame.
 inline void drawDashboard(Adafruit_GFX& canvas, const Snapshot& sample, Screen mode,
-                          View view, const FrameClimate& climate) {
-  dashboard::header(canvas, sample, mode, climate.degreesF());
+                          View view, const FrameClimate& climate, float batteryVoltage = NAN) {
+  dashboard::header(canvas, sample, mode, climate.degreesF(), batteryVoltage);
   if (view == View::Entries) {
     dashboard::entryView(canvas, sample, mode, climate);
     return;

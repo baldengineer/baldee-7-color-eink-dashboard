@@ -49,7 +49,11 @@ The display ignores single taps and sequences of four or more taps.
 
 **After a long power outage, the first verified snapshot can draw immediately.** The Uno uses network time and the saved panel sleep time to work out how much of the refresh interval remains. Without reliable timing, the waits start at boot. If no verified snapshot arrives, the previous image stays visible for three minutes before `WAITING FOR DATA` appears, unless you request an earlier redraw by tapping. A full update took about 19 seconds on the bench.
 
-The blue temperature between the date and time is the Thermo reading at the frame. The date and time come from the Home Assistant snapshot. Once that sample is 35 minutes old, the next refresh marks it `STALE` and hides the entry states in both views. The panel keeps its last image even without power. Check Home Assistant directly for current door and lock states.
+The top bar shows the snapshot date and the local Thermo reading in blue. The small circle fills clockwise from the top by one sixtieth for each minute past the hour in the Home Assistant snapshot. It is empty on the hour, a quarter full at :15 and half full at :30. Once the sample is 35 minutes old, the next refresh replaces the circle with a red `STALE` warning and hides entry states in both views.
+
+The HUZZAH32 and FeatherS3 Neo also show battery voltage sampled once per redraw, including manual redraws. The field stays blank if the board lacks battery sensing or the reading is invalid. With USB alone the charger can produce a plausible voltage, so only use this reading with a battery connected.
+
+The panel keeps its last image even without power. Check Home Assistant directly for current door and lock states.
 
 Entry Check counts confirmed locked deadbolts and shows the front and side door contacts separately. The back door has no contact. The graph stores the latest frame temperature in each 15-minute interval for six hours. It starts with one point after reset. Gaps indicate missing readings. Humidity is the current relative humidity at the frame.
 
