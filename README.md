@@ -51,7 +51,7 @@ The display ignores single taps and sequences of four or more taps.
 
 The top bar shows the snapshot date and the local Thermo reading in blue. The small circle fills clockwise from the top by one sixtieth for each minute past the hour in the Home Assistant snapshot. It is empty on the hour, a quarter full at :15 and half full at :30. Once the sample is 35 minutes old, the next refresh replaces the circle with a red `STALE` warning and hides door, lock and light states in both views.
 
-The HUZZAH32 and FeatherS3 Neo also show battery voltage sampled once per redraw, including manual redraws. The field stays blank if the board lacks battery sensing or the reading is invalid. With USB alone the charger can produce a plausible voltage, so only use this reading with a battery connected.
+The HUZZAH32 and FeatherS3 Neo sample battery voltage once per redraw, including manual redraws. The voltage turns red when the measured value is 3.50 V or lower and stays black above that threshold. The field stays blank if the board lacks battery sensing or the reading is invalid. With USB alone the charger can produce a plausible voltage, so only use this reading with a battery connected.
 
 Temperatures are in Fahrenheit. A red name means the door is open. The lock icon independently shows locked (green) or unlocked (red). Three orange dots mean the lock is moving, and a red warning triangle means it is jammed. A yellow bulb means the light is on. A `?` next to a door name marks an unavailable contact. A `?` in place of an icon marks an unavailable device reading. The panel keeps its last image even without power. Check Home Assistant directly for current states.
 

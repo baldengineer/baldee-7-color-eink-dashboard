@@ -87,8 +87,10 @@ inline void header(Adafruit_GFX& c, const Snapshot& s, Screen mode, int16_t loca
   c.drawCircle(right + 5, 22, 3, GxEPD_BLUE);
   c.drawCircle(right + 5, 22, 2, GxEPD_BLUE);
   char battery[8];
-  if (batteryLabel(batteryVoltage, battery))
-    label(c, bold, battery, 513, 36, GxEPD_BLACK, Align::Right, 94);
+  if (batteryLabel(batteryVoltage, battery)) {
+    const uint16_t ink = batteryVoltage <= 3.5f ? GxEPD_RED : GxEPD_BLACK;
+    label(c, bold, battery, 513, 36, ink, Align::Right, 94);
+  }
   const int minute = snapshotMinute(s, mode);
   if (stale) label(c, small, "STALE", 585, 34, GxEPD_RED, Align::Right);
   else if (minute >= 0) minutePie(c, minute);
@@ -123,10 +125,10 @@ inline void weather(Adafruit_GFX& c, const Snapshot& s) {
   if (icon == Icon::Unknown || icon == Icon::Alert) {
     label(c, jumbo, icon == Icon::Alert ? "!" : "?", 73, 151);
   }
-  temperature(c, s.outdoor, 229, 132);
+  constexpr int centerY = 132;
+  temperature(c, s.outdoor, 229, centerY);
   c.fillRect(325, 80, 2, 104, GxEPD_BLACK);
-  temperature(c, s.rooms[2][0], 456, 116);
-  label(c, bold, "Garage", 456, 180);
+  temperature(c, s.rooms[2][0], 456, centerY);
 }
 
 inline void lockIcon(Adafruit_GFX& c, int x, int y, bool locked, int scale = 1) {
