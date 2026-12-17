@@ -68,6 +68,7 @@ actions:
         {% endmacro %}
         {% set known = known_state | as_function %}
         {% set positions = {'on': 'open', 'off': 'closed'} %}
+        {% set garage_lux = states('sensor.garage_baldsense_garage_estimated_illuminance') %}
         {{ {
           'v': 1,
           'ts': as_timestamp(sampled) | int,
@@ -87,6 +88,7 @@ actions:
             'garage': room('sensor.garage_baldsense_garage_temperature',
                            'sensor.garage_baldsense_garage_humidity')
           },
+          'garage_lit': garage_lux | float > 0 if is_number(garage_lux) else none,
           'doors': {
             'front': positions.get(states('binary_sensor.living_room_front_door_sensor')),
             'side': positions.get(states('binary_sensor.stairs_side_door_sensor2')),

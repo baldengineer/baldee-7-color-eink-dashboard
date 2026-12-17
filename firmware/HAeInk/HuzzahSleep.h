@@ -20,7 +20,7 @@ inline bool eligible(const power::Schedule& schedule, uint32_t wait,
 // constructor would erase the graph). Validate the bytes before restoring
 // them into ordinary, already-constructed RAM objects.
 struct Checkpoint {
-  static constexpr uint32_t version = 0x48414504;  // HAE v4, frame history in tenths of Celsius
+  static constexpr uint32_t version = 0x48414505;  // HAE v5, garage light in snapshot
   uint64_t rtcMs;
   uint32_t marker, logicalMs, waitMs;
   Movement::Idle movement;

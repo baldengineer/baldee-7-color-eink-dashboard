@@ -30,6 +30,22 @@ int main() {
   assert(decode());
   assert(!strcmp(sample.doors[2], "open") && !strcmp(sample.doors[3], "closed"));
   assert(!strcmp(sample.lights[0], "on") && !strcmp(sample.lights[1], "off"));
+  assert(!sample.garageLit);
+
+  data["garage_lit"] = true;
+  assert(decode() && sample.garageLit);
+  data["garage_lit"] = nullptr;
+  assert(decode() && !sample.garageLit);
+  data["garage_lit"] = false;
+  assert(decode() && !sample.garageLit);
+  data["garage_lit"] = "true";
+  assert(!decode());
+  data["garage_lit"] = 1;
+  assert(!decode());
+  data["garage_lit"] = true;
+  assert(decode() && sample.garageLit);
+  data.remove("garage_lit");
+  assert(decode() && !sample.garageLit);
 
   // A retained snapshot from the original publisher must clear previous readings.
   data["doors"].remove("back");

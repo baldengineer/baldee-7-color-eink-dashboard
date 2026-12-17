@@ -19,4 +19,5 @@ struct Snapshot {
   char doors[4][7];        // front, side, back and fridge
   char locks[3][10];       // front, side and back
   char lights[2][4];       // plants and I Love Lamp
+  bool garageLit;          // true only when the garage sensor detects light
 };

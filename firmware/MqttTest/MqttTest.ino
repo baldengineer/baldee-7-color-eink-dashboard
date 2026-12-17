@@ -168,6 +168,7 @@ bool validSnapshot(JsonVariantConst data) {
          validPair(weather["today"], false) && validPair(weather["tomorrow"], false) &&
          validPair(rooms["kitchen"], true) && validPair(rooms["lab"], true) &&
          validPair(rooms["garage"], true) &&
+         (data["garage_lit"].isNull() || data["garage_lit"].is<bool>()) &&
          validDoor(doors["front"]) && validDoor(doors["side"]) &&
          validExtraStates(doors, data["lights"]) &&
          validLock(locks["front"]) && validLock(locks["side"]) && validLock(locks["back"]);

@@ -96,6 +96,10 @@ inline bool decodeSnapshot(const uint8_t* payload, size_t length, Snapshot& out)
   const auto locks = data["locks"];
   if (!data["v"].is<int>() || data["v"] != 1 || !data["ts"].is<uint32_t>()) return false;
   out.ts = data["ts"].as<uint32_t>();
+  // Older v1 publishers omit the field. Both missing and null hide the bulb.
+  const auto lit = data["garage_lit"];
+  if (!lit.isNull() && !lit.is<bool>()) return false;
+  out.garageLit = lit | false;
   return out.ts >= kEarliestEpoch &&
          readText(data["date"], out.date, false) && readText(data["time"], out.time, false) &&
          readText(weather["condition"], out.condition) && reading(weather["temp_f"], out.outdoor) &&

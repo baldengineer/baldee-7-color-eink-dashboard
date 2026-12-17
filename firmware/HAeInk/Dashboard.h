@@ -119,18 +119,6 @@ inline void temperature(Adafruit_GFX& c, int16_t value, int x, int y) {
   c.fillCircle(dx, top + radius, radius * 2 / 3, GxEPD_WHITE);
 }
 
-inline void weather(Adafruit_GFX& c, const Snapshot& s) {
-  const Icon icon = iconFor(s.condition);
-  weatherIcon(c, icon);
-  if (icon == Icon::Unknown || icon == Icon::Alert) {
-    label(c, jumbo, icon == Icon::Alert ? "!" : "?", 73, 151);
-  }
-  constexpr int centerY = 132;
-  temperature(c, snapshotCelsius(s.outdoor), 229, centerY);
-  c.fillRect(325, 80, 2, 104, GxEPD_BLACK);
-  temperature(c, snapshotCelsius(s.rooms[2][0]), 456, centerY);
-}
-
 inline void lockIcon(Adafruit_GFX& c, int x, int y, bool locked, int scale = 1) {
   const uint16_t ink = locked ? GxEPD_GREEN : GxEPD_RED;
   // Swing the shackle out to the right so the shape alone shows the state.
@@ -184,6 +172,20 @@ inline void lightIcon(Adafruit_GFX& c, const char* state, int x, int y) {
           c.drawLine(x + s * 22 + i, y - 6 + t * 19, x + s * 30 + i, y - 6 + t * 26, GxEPD_ORANGE);
     }
   }
+}
+
+inline void weather(Adafruit_GFX& c, const Snapshot& s, Screen mode) {
+  const Icon icon = iconFor(s.condition);
+  weatherIcon(c, icon);
+  if (icon == Icon::Unknown || icon == Icon::Alert) {
+    label(c, jumbo, icon == Icon::Alert ? "!" : "?", 73, 151);
+  }
+  constexpr int centerY = 132;
+  temperature(c, snapshotCelsius(s.outdoor), 229, centerY);
+  c.fillRect(325, 80, 2, 104, GxEPD_BLACK);
+  const bool lit = mode == Screen::Fresh && s.garageLit;
+  temperature(c, snapshotCelsius(s.rooms[2][0]), lit ? 417 : 456, centerY);
+  if (lit) lightIcon(c, "on", 546, centerY);
 }
 
 inline void fridgeIcon(Adafruit_GFX& c, const char* state, int x, int y) {
@@ -320,7 +322,7 @@ inline void drawDashboard(Adafruit_GFX& canvas, const Snapshot& sample, Screen m
     dashboard::label(canvas, dashboard::body, "No verified Home Assistant sample", 300, 267);
     return;
   }
-  dashboard::weather(canvas, sample);
+  dashboard::weather(canvas, sample, mode);
   if (mode == Screen::Fresh) dashboard::statusGrid(canvas, sample);
   else dashboard::label(canvas, dashboard::large, "Check Home Assistant", 300, 331, GxEPD_RED);
 }
