@@ -1,5 +1,7 @@
 # Wall enclosure for the HA eInk dashboard
 
+**Building the FeatherS3 Neo version?** Use the [Neo frame, backplate and placement guide](feathers3-neo/README.md). Both versions share the removable battery hatch and wall screw positions.
+
 **172 × 134 × 34 mm** assembled. The Uno R4 WiFi, Modulino Movement, Modulino Thermo and PowerBoost 500C stay on the wall plate when the battery comes out. Four M2.5 heat-set inserts in the plate take the hatch screws. The hatch carries the cell on two adjustable soft straps.
 
 **Upgrading the original case?** Print just the [new backplate](print/back.3mf). The original front frame, battery hatch and M2.5 × 8 mm hatch screws still fit.

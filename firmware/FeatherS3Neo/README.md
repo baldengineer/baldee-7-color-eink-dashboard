@@ -2,6 +2,8 @@
 
 [FeatherS3Neo.ino](FeatherS3Neo.ino) runs the [Home Assistant dashboard](../../README.md) on the [UM FeatherS3 Neo](https://esp32s3.com/feathers3neo.html). It uses the same [retained MQTT snapshot](../../home-assistant/eink-snapshot.yaml), screen layouts, refresh limits and tap controls as the other boards. Home Assistant discovers **eInk Dashboard FeatherS3 Neo** with a device ID derived from its Wi-Fi MAC.
 
+For a wall-mounted build, use the [FeatherS3 Neo enclosure and placement template](../../enclosure/feathers3-neo/README.md). The frame leaves USB-C accessible, and the backplate has room for outward-facing right-angle headers and Dupont leads.
+
 ## Wiring
 
 Disconnect USB and the battery before wiring. If moving the panel between boards, allow at least 180 seconds after the last hibernation and disconnect the previous controller. Each board keeps its own refresh history.
