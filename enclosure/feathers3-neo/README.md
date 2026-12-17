@@ -11,9 +11,11 @@
 
 The standalone frame and back are geometry files. Each takes 172 × 134 mm before adding a brim. Keep the insert walls solid. Clear the hatch rebates, screw seats, tie slots and ports of support before assembly.
 
-With the combined project's settings, PrusaSlicer estimates 83 g and 5 h 54 min for the frame, plus 68 g and 4 h 53 min for the backplate and hatch.
+With the combined project's settings, PrusaSlicer estimates 83 g and 5 h 55 min for the frame, plus 68 g and 4 h 53 min for the backplate and hatch.
 
-**Reinforced backplate.** All 15 posts [flare into the plate](fillets.png). The three Feather posts have 1.6 mm root fillets, and the eight Modulino posts and four hatch insert bosses have 2 mm fillets. The fillets stop flush at the hatch opening. If upgrading an earlier Neo print, only the backplate changes.
+**Reinforced front frame.** The four M3 corner posts and four M2.5 display posts have [2 mm fillets at their bases](../frame-fillets.png). The corner fillets blend into the sidewalls. The display fillets clear the glass by 0.90 mm in CAD. The hole positions, pilot depths and seating surfaces are unchanged.
+
+**Reinforced backplate.** All 15 posts [flare into the plate](fillets.png). The three Feather posts have 1.6 mm root fillets, and the eight Modulino posts and four hatch insert bosses have 2 mm fillets. The fillets stop flush at the hatch opening. The frame and backplate can be upgraded independently.
 
 **Check the fit on paper first.** Print the [placement template](fit-sheet.pdf) on US Letter at actual size. Verify the 100 mm bar. Lay the boards on the outlines with their components up. Check the three Feather holes, connector directions and the reach of your plugs against the shaded strips.
 

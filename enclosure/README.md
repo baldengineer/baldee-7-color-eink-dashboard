@@ -47,6 +47,8 @@ Hold the guide against the wall with **UP** readable and the arrow pointing up. 
 
 ## Files and printing
 
+**Reinforced front frame.** The four M3 corner posts and four M2.5 display posts have [2 mm fillets at their bases](frame-fillets.png). The corner fillets blend into the sidewalls. The display fillets clear the glass by 0.90 mm in CAD. The hole positions, pilot depths and seating surfaces are unchanged. To add this reinforcement to an existing case, reprint only the frame.
+
 - Print one each of [frame](print/frame.3mf), [back](print/back.3mf) and [hatch](print/hatch.3mf). The [combined PrusaSlicer project](print/back%20and%20hatch.3mf) includes both the back and hatch. The parts have their outside faces down. The frame and back each need 172 × 134 mm plus any brim.
 - The combined project retains its MK3 / PETG profile. The standalone hatch retains its MK3 / nGen profile. Check printer and filament settings before slicing. When starting from geometry, try PETG, a 0.4 mm nozzle, 0.2 mm layers and four or more perimeters. Use solid walls around the inserts. Check bridging over the four shallow tab pockets and the 13.6 mm strap channels. Clear the insert seats and holes of any support.
 - The [SolidCraft assembly](cad/enclosure.sc) links to [frame.sc](cad/frame.sc), [back.sc](cad/back.sc) and [hatch.sc](cad/hatch.sc). Keep the files together. [enclosure.step](cad/enclosure.step) contains the three assembled parts. Individual STEP files sit beside the native parts.
