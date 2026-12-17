@@ -374,6 +374,9 @@ void setup() {
   if (resumed && status == history::Status::Error) storageFault();
   if (!resumed) {
     session.savedSleep = bound;
+#if HA_EINK_ESP32
+    if (refreshHistory.batteryFrame()) dashboardState.restoreBatteryFrame();
+#endif
     switch (status) {
       case history::Status::Valid: Serial.println(F("Saved panel time. Awaiting NTP.")); break;
       case history::Status::Empty: Serial.println(F("No panel history. Using boot waits.")); break;
@@ -389,9 +392,15 @@ void setup() {
   mqtt.onMessage(receiveSnapshot);
 }
 
-void serviceThermo(bool drawing) {
+void serviceSensors(bool drawing) {
   const uint32_t age = sessionMs() - session.lastThermo;
   if (session.thermoSampled && age < (drawing ? 1000UL : power::thermoMs)) return;
+#if HA_EINK_ESP32
+  // Check VBAT on the existing one-minute sensor wake, even if MQTT is
+  // offline or the panel has no work. Also check before an ordinary draw.
+  if (!drawing || !dashboardState.batteryLow())
+    dashboardState.observeBattery(readBatteryVoltage());
+#endif
   float celsius = NAN, humidity = NAN;
   const bool ok = thermo.read(celsius, humidity);
   if (!session.thermoSampled || ok != isfinite(climate.celsius)) {
@@ -409,7 +418,7 @@ void serviceThermo(bool drawing) {
 
 void serviceMovement() {
   const Gesture gesture = movement.poll(sessionMs());
-  if (gesture == Gesture::None) return;
+  if (gesture == Gesture::None || dashboardState.batteryLow()) return;
   if (diagnostics.fault) {
     feedback.blink(TapFeedback::Cue::Wait);
     return;
@@ -447,17 +456,17 @@ void servicePanel(bool canStart) {
   if (drawing && !power::windowed && schedule.phase == power::Phase::Receiving)
     syncClock(kGuardMs);
   if (!drawing) return;
-  serviceThermo(true);
-  // Freeze one local reading for every page, including offline manual refreshes.
-  float batteryVoltage = NAN;
-#if HA_EINK_ESP32
-  batteryVoltage = readBatteryVoltage();
-#endif
+  serviceSensors(true);
+  // A low reading can cancel a recovery or replace a short manual guard
+  // with the automatic guard. Recheck before writing a frame marker.
+  if (!dashboardState.due(sessionMs())) return;
 
   // All pages use the same local readings and Home Assistant sample.
   dashboardState.tick(sessionMs());
   const Screen mode = dashboardState.mode;
-  Serial.println(dashboardState.view == View::Entries ? "View entries" : "View dashboard");
+  const bool batteryLow = dashboardState.batteryLow();
+  if (batteryLow) Serial.println("View empty battery");
+  else Serial.println(dashboardState.view == View::Entries ? "View entries" : "View dashboard");
   Serial.print("Frame ");
   Serial.print(mode == Screen::Fresh ? "FRESH" : mode == Screen::Stale ? "STALE" : "WAITING");
   Serial.print(" ts=");
@@ -467,7 +476,8 @@ void servicePanel(bool canStart) {
     storageFault();
     return;
   }
-  if (!showFrame(dashboardState.sample, mode, dashboardState.view, climate, batteryVoltage)) {
+  if (!showFrame(dashboardState.sample, mode, dashboardState.view, climate,
+                 dashboardState.batteryVoltage, batteryLow)) {
     diagnostics.fault = true;
     diagnostics.pending = true;
     Serial.println(F("FAULT display stopped. Check BUSY, wiring and supply before reset."));
@@ -478,8 +488,13 @@ void servicePanel(bool canStart) {
   const uint32_t completed = currentTime();
   diagnostics.refreshed(completed, display.epd2.refreshMs);
   const uint32_t bound = history::sleepBound(session.epoch, slept - session.syncedAt, session.queryMs);
-  if (!bound) Serial.println(F("No reliable sleep time. Next boot uses full waits."));
-  else if (!refreshHistory.complete(bound)) Serial.println(F("Sleep time write failed. Check storage."));
+#if HA_EINK_ESP32
+  const bool saved = (!bound && !batteryLow) || refreshHistory.complete(bound, batteryLow);
+#else
+  const bool saved = !bound || refreshHistory.complete(bound);
+#endif
+  if (!saved) Serial.println(F("Frame history write failed. Check storage."));
+  else if (!bound) Serial.println(F("No reliable sleep time. Next boot uses full waits."));
   else Serial.println("Panel sleep time saved.");
   Serial.print("Frame complete ms=");
   Serial.println(sessionMs() - now);
@@ -494,17 +509,15 @@ bool serviceDiagnostics() {
   if (!readMcuTemperature(temperature)) temperature = NAN;
   char payload[Diagnostics::stateSize];
 #if HA_EINK_ESP32
-  const float batteryVoltage = readBatteryVoltage();
+  dashboardState.observeBattery(readBatteryVoltage());
   const auto sensor = movement.idle();
   diagnostics.movement.present = sensor.address != 0;
   diagnostics.movement.interruptEnabled = sensor.interruptEnabled;
   diagnostics.movement.pinEnabled = tapPinReady;
   diagnostics.movement.int1High = tapPinReady && tapWake::asserted();
-#else
-  const float batteryVoltage = NAN;
 #endif
   const size_t size = diagnostics.state(payload, temperature, WiFi.RSSI(), freeMemory(),
-                                        climate.celsius, climate.humidity, batteryVoltage);
+                                        climate.celsius, climate.humidity, dashboardState.batteryVoltage);
   // endMessage() polls for PUBACK and can dispatch a newer snapshot.
   // Keep telemetry outside that callback and never retain live readings.
   if (!publish(diagnostics.stateTopic, payload, size, false)) {
@@ -628,7 +641,7 @@ void loop() {
                          dashboardState.due(now);
   currentTime();  // expire the sync even during long network outages
   diagnostics.tick(now, dashboardState.mode);
-  if (!hold) serviceThermo(false);
+  if (!hold) serviceSensors(false);
   serviceNetwork(hold, manualDue);
   // Finish the short communication window before the long panel cycle.
   const bool panelAllowed = schedule.offline() || !power::windowed;

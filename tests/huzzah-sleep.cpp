@@ -63,6 +63,9 @@ void wakeGesture(int taps, bool timer, unsigned failures = 0) {
   sample.ts = 1800000000;
   sample.garageLit = true;
   strcpy(sample.pickup, "Recycling tomorrow");
+  strcpy(sample.week, "....RT.");
+  sample.weekday = 3;
+  strcpy(sample.shortDate, "Dec 16");
   assert(before.dashboard.accept(sample, sample.ts, 500) == Verdict::Fresh);
   before.dashboard.displayed(1000);
   before.schedule.sleep(1000, sample.ts, 0, sample.ts);
@@ -95,6 +98,8 @@ void wakeGesture(int taps, bool timer, unsigned failures = 0) {
   assert(after.dashboard.mode == Screen::Fresh && !after.dashboard.due(now));
   assert(after.dashboard.sample.garageLit);
   assert(!strcmp(after.dashboard.sample.pickup, "Recycling tomorrow"));
+  assert(!strcmp(after.dashboard.sample.week, "....RT.") && after.dashboard.sample.weekday == 3);
+  assert(!strcmp(after.dashboard.sample.shortDate, "Dec 16"));
   assert(after.dashboard.accept(sample, sample.ts, now) == Verdict::Duplicate);
   assert(after.climate.history[24] == 250 && after.thermoSampled && after.lastThermo == 1000);
   assert(after.epoch == sample.ts && after.syncedAt == 1000 && !after.discoveryPending);
@@ -187,11 +192,12 @@ void timerAndBackoff() {
 
 // Run a whole freshness interval. Quarter-hour check-ins also retry a late
 // publisher at :45 and +120 s. Duplicates must not reset expiry.
-void repeatedWakes() {
+void repeatedWakes(bool batteryLow) {
   DashboardSession session;
   Snapshot sample{};
   sample.ts = 1800000000;
   assert(session.dashboard.accept(sample, sample.ts, 0) == Verdict::Fresh);
+  if (batteryLow) session.dashboard.observeBattery(3.4f);
   session.dashboard.displayed(0);
   session.schedule.sleep(0, sample.ts + power::offsetSeconds, 0, sample.ts);
   session.climate.record(0, 20, 45);
@@ -221,11 +227,15 @@ void repeatedWakes() {
       nextThermo += 60000;
     }
     session.dashboard.tick(now);
-    assert(session.dashboard.due(now) == (now == kStaleSeconds * 1000));
+    session.dashboard.observeBattery(3.45f);
+    assert(session.dashboard.batteryLow() == batteryLow);
+    assert(session.dashboard.due(now) == (!batteryLow && now == kStaleSeconds * 1000));
   }
   if (power::updateSeconds == 900) assert(windows == 6);
   if (power::updateSeconds == 60) assert(windows == 35);
   assert(session.dashboard.mode == Screen::Stale);
+  session.dashboard.observeBattery(3.5f);
+  assert(session.dashboard.due(now));
   assert(session.climate.history[22] == 200 && session.climate.history[23] == 200);
 }
 
@@ -264,7 +274,8 @@ int main() {
   wakeGesture(3, true);
   exhaustedRetries();
   timerAndBackoff();
-  repeatedWakes();
+  repeatedWakes(false);
+  repeatedWakes(true);
   invalidRecords();
   std::puts("ESP32 deep sleep, tap retry and wake tests passed");
 }

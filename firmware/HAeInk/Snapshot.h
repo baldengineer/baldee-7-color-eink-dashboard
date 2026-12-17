@@ -21,4 +21,7 @@ struct Snapshot {
   char lights[2][4];       // plants and I Love Lamp
   bool garageLit;          // true only when the garage sensor detects light
   char pickup[48];         // optional reminder formatted by Home Assistant
+  char week[8];            // Sunday first: . ordinary, T trash, R recycling, B both
+  uint8_t weekday;         // HA's local day, 0 = Sunday, valid when week is set
+  char shortDate[9];       // optional compact date beside the weekday boxes
 };

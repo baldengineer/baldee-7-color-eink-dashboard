@@ -1,5 +1,6 @@
 #pragma once
 
+#include "HuzzahBattery.h"
 #include "Snapshot.h"
 
 enum class Verdict { Unverified, Future, Older, Duplicate, Fresh, Stale };
@@ -13,6 +14,19 @@ class DashboardState {
   Snapshot sample{};
   Screen mode = Screen::Waiting;
   View view = View::Dashboard;
+  float batteryVoltage = NAN;
+
+  // Keep the voltage latch separate from the last successful frame. The
+  // battery may recover or dip again while a refresh is waiting on its guard.
+  void observeBattery(float volts) {
+    batteryVoltage = volts;
+    if (!plausibleBatteryVoltage(volts)) return;
+    if (volts <= 3.4f) low = true;
+    else if (volts >= 3.5f) low = false;
+  }
+
+  bool batteryLow() const { return low; }
+  void restoreBatteryFrame() { low = batteryShown = true; }
 
   // Return true only when this gesture merits a "queued" matrix pulse.
   bool toggleView(uint32_t nowMs) {
@@ -25,7 +39,7 @@ class DashboardState {
     return remainingMs(nowMs) > 0;
   }
 
-  bool manualPending() const { return redrawRequested || view != shown; }
+  bool manualPending() const { return !low && (redrawRequested || view != shown); }
 
   void recover(uint32_t nowMs, uint32_t elapsedSafeSeconds) {
     if (!canRecover) return;
@@ -71,28 +85,28 @@ class DashboardState {
   }
 
   uint32_t remainingMs(uint32_t nowMs) const {
+    if (!pending()) return 0;
     const bool manual = manualPending();
-    if (!manual && !automaticPending) return 0;
     const uint32_t guard = manual ? kManualGuardMs : kGuardMs;
     const uint32_t elapsed = nowMs - sleptMs;
     if (elapsed >= guard) return 0;
     const uint32_t remaining = guard - elapsed;
     // Allow retained MQTT data to arrive before drawing a waiting screen.
-    if (!manual && mode == Screen::Waiting) return remaining;
+    if (!manual && !low && mode == Screen::Waiting) return remaining;
     return remaining > bootCreditMs ? remaining - bootCreditMs : 0;
   }
 
   bool due(uint32_t nowMs) const {
-    return nowMs - sleptMs >= kDayMs ||
-           ((automaticPending || manualPending()) && remainingMs(nowMs) == 0);
+    return (!low && nowMs - sleptMs >= kDayMs) ||
+           (pending() && remainingMs(nowMs) == 0);
   }
 
   // Include expiry even when nothing is queued. The panel may be the next
   // wake source if the Movement module is absent and the radio is off.
   uint32_t nextEventMs(uint32_t nowMs) const {
     if (due(nowMs)) return 0;
-    uint32_t wait = kDayMs - (nowMs - sleptMs);
-    if (automaticPending || manualPending()) {
+    uint32_t wait = low ? UINT32_MAX : kDayMs - (nowMs - sleptMs);
+    if (pending()) {
       const uint32_t guard = remainingMs(nowMs);
       if (guard < wait) wait = guard;
     }
@@ -106,6 +120,7 @@ class DashboardState {
 
   void displayed(uint32_t nowMs) {
     sleptMs = nowMs;
+    batteryShown = low;
     shown = view;
     automaticPending = false;
     redrawRequested = false;
@@ -114,6 +129,13 @@ class DashboardState {
   }
 
  private:
+  bool pending() const {
+    // A held icon suppresses every panel request, including fresh/stale
+    // snapshots. Leaving it needs a frame even when the data is unchanged.
+    return low ? !batteryShown : batteryShown || automaticPending || manualPending();
+  }
+
+  bool low = false, batteryShown = false;
   View shown = View::Dashboard;
   uint32_t receivedMs = 0, validForMs = 0;
   uint32_t sleptMs = 0, bootCreditMs = 0;

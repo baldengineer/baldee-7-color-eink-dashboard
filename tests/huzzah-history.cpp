@@ -54,11 +54,12 @@ void nvs_close(nvs_handle_t handle) {
 using history::Status;
 constexpr uint32_t first = kEarliestEpoch + 3600;
 
-void reboot(Status expected, uint32_t value = 0) {
+void reboot(Status expected, uint32_t value = 0, bool battery = false) {
   nvs.failure = Failure::None;
   HuzzahHistory boot;
   uint32_t saved = UINT32_MAX;
   assert(boot.load(saved) == expected && saved == value && !nvs.open);
+  assert(boot.batteryFrame() == battery);
   assert(!boot.complete(first));
 }
 
@@ -106,5 +107,20 @@ int main() {
   reboot(Status::Incomplete);
   assert(log.startFrame() && log.complete(first + 1800));
   reboot(Status::Valid, first + 1800);
+  // An icon persists even without a time sync. Its tag never grants rest
+  // credit after a torn write, and a normal frame clears the tag.
+  assert(log.startFrame() && log.complete(0, true));
+  reboot(Status::Incomplete, 0, true);
+  assert(log.startFrame());
+  reboot(Status::Incomplete);
+  assert(log.complete(first, true));
+  reboot(Status::Valid, first, true);
+  for (int bit = 0; bit < 64; ++bit) {
+    nvs.committed ^= uint64_t(1) << bit;
+    reboot(Status::Invalid);
+    nvs.committed ^= uint64_t(1) << bit;
+  }
+  assert(log.startFrame() && log.complete(first + 3600));
+  reboot(Status::Valid, first + 3600);
   std::puts("HUZZAH32 NVS history tests passed");
 }

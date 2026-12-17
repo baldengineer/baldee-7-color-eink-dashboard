@@ -1,9 +1,9 @@
 # Chicago cart reminders
 
-Home Assistant decides what to show. The dashboard reads one optional `pickup`
-string from the existing retained MQTT snapshot. On the main screen a fresh
-reminder fits under all six tiles. With a missing or null value the tiles use
-their original spacing. Stale, waiting and climate views omit the reminder.
+Home Assistant supplies the weekday row on both views and the optional
+text reminder under the main dashboard. The panel shows white badges on
+black. A yellow underline identifies today, even on a pickup day. Stale
+and waiting screens hide the weekday row and reminders.
 
 The [Chicago residential collection page](https://www.chicago.gov/city/en/sites/chicago-recycles/home/residential-recycling.html)
 uses Recycle Coach. Get the exact address match once and keep only the service
@@ -43,16 +43,33 @@ electronics drop-offs. To verify these IDs, replace `/zone/schedules?` with
 `/zone/collections?` in the URL and append `&lang_cd=en_US`. Recycle Coach's
 web app endpoints can change.
 
-Each snapshot checks today's and tomorrow's dates in the HA time zone.
-Recycling always qualifies. Trash qualifies only when the **pickup date** is
-not a Tuesday. For example, a Tuesday trash pickup stays hidden on Monday
-and Tuesday. A Wednesday pickup reads **Trash tomorrow** on Tuesday and
-**Trash today** on Wednesday. A missing schedule never generates a guessed
-pickup. A feed can list one service further into the future than the other.
+Each snapshot covers today and the next six dates in the HA time zone.
+The boxes always run Sunday through Saturday. For example, on Saturday
+the leftmost box shows tomorrow. Tuesday trash gets an icon like any
+other pickup. A missing schedule leaves all seven initials visible.
 
-The wire format is printable ASCII, 1–47 characters, or JSON null. The
-original v1 payload limit is 1024 bytes. No address, zone ID or schedule is
-sent to the panel. Future date changes require no further firmware update.
+The separate `pickup` text covers only today and tomorrow. Recycling
+always qualifies. The text skips regular Tuesday trash pickups.
+A Wednesday pickup reads **Trash tomorrow** on Tuesday
+and **Trash today** on Wednesday.
+
+## MQTT fields
+
+The [publisher](eink-snapshot.yaml) assigns the following optional fields
+within the existing 1024-byte v1 payload. For example, `"..T.R.."` with
+`weekday` set to `4` marks trash on Tuesday and recycling today, Thursday.
+
+| Field | Meaning |
+| --- | --- |
+| `week` | Seven printable ASCII characters, Sunday first. `.` shows the initial, `T` a white can on black, `R` a white bin on blue, and `B` both icons in a split box. |
+| `weekday` | Integer from 0 (Sunday) through 6 (Saturday). Send together with `week`. |
+| `short_date` | Compact date beside the boxes, up to eight printable ASCII characters. |
+| `pickup` | Reminder text, 1–47 printable ASCII characters, or JSON null. |
+
+The full `date` remains available for older firmware and stale screens.
+The panel uses it when the publisher omits the week. Additional event
+codes fall back to the weekday initial until the firmware knows their
+icons. No address or zone ID goes to the panel.
 
 Run `python tests/test_pickups.py` with Jinja2, PyYAML and time zone data
 available to check the feed parser and the publisher together.

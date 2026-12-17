@@ -33,8 +33,8 @@ inline Bounds measure(Adafruit_GFX& c, const GFXfont& font, const char* text, in
 
 enum class Align { Left, Center, Right };
 
-// Align the visible ink, including negative side bearings. HA's formatted
-// dates and times fit at full size. Bound unexpected strings to their cells.
+// Align the visible ink, including negative side bearings. Bound unexpected
+// strings to their cells.
 inline void label(Adafruit_GFX& c, const GFXfont& font, const char* text, int x, int baseline,
                   uint16_t color = GxEPD_BLACK, Align align = Align::Center, int limit = 600) {
   Bounds b = measure(c, font, text);
@@ -62,43 +62,102 @@ inline void label(Adafruit_GFX& c, const GFXfont& font, const char* text, int x,
 // Fill clockwise from twelve o'clock, one six-degree slice per minute.
 inline void minutePie(Adafruit_GFX& c, int minute) {
   constexpr int x = 557, y = 27, radius = 18;
-  c.fillCircle(x, y, radius, GxEPD_BLACK);
-  c.fillCircle(x, y, radius - 2, GxEPD_WHITE);
+  c.fillCircle(x, y, radius, GxEPD_WHITE);
+  c.fillCircle(x, y, radius - 2, GxEPD_BLACK);
   int px = x, py = y - (radius - 1);
   for (int m = 1; m <= minute; ++m) {
     const float angle = m * (6.2831853f / 60);
     const int nx = x + lroundf((radius - 1) * sinf(angle));
     const int ny = y - lroundf((radius - 1) * cosf(angle));
-    c.fillTriangle(x, y, px, py, nx, ny, GxEPD_BLACK);
+    c.fillTriangle(x, y, px, py, nx, ny, GxEPD_WHITE);
     px = nx;
     py = ny;
   }
+}
+
+// A white can on black, or a white cart with a recycling mark on blue.
+inline void bin(Adafruit_GFX& c, int x, int y, bool recycle, bool narrow) {
+  const int half = narrow ? 6 : 11;
+  c.fillRect(x - 4, y - 13, 9, 3, GxEPD_WHITE);
+  c.fillRoundRect(x - half - 1, y - 11, 2 * half + 3, 3, 1, GxEPD_WHITE);
+  c.fillRoundRect(x - half + 1, y - 6, 2 * half - 1, 18, 2, GxEPD_WHITE);
+  if (recycle) {
+    for (int i : {-1, 1}) c.fillCircle(x + i * (half - 4), y + 12, 1, GxEPD_WHITE);
+    if (narrow) {
+      c.fillTriangle(x, y - 4, x - 4, y + 8, x + 4, y + 8, GxEPD_BLUE);
+      c.fillTriangle(x, y + 1, x - 2, y + 6, x + 2, y + 6, GxEPD_WHITE);
+    } else {
+      // Three chasing arrows, sized for the 21-pixel cart.
+      static const uint8_t arrows[] PROGMEM = {
+        0b00000011, 0b11000000,
+        0b00000111, 0b11100000,
+        0b00001110, 0b01110010,
+        0b00011100, 0b00111110,
+        0b00011000, 0b11111110,
+        0b00000000, 0b00111110,
+        0b01111000, 0b00000000,
+        0b00111100, 0b00001110,
+        0b01111100, 0b00000111,
+        0b01110100, 0b01000111,
+        0b11100000, 0b11000111,
+        0b11100001, 0b11111110,
+        0b01111100, 0b11111100,
+        0b00111100, 0b01000000
+      };
+      c.drawBitmap(x - 8, y - 4, arrows, 16, 14, GxEPD_BLUE);
+    }
+  } else {
+    for (int i : {-1, 0, 1}) c.fillRect(x + i * (half / 2) - 1, y - 3, 2, 12, GxEPD_BLACK);
+  }
+}
+
+inline void weekRow(Adafruit_GFX& c, const Snapshot& s) {
+  for (int i = 0; i < 7; ++i) {
+    const int x = 15 + i * 42;
+    const char event = s.week[i];
+    c.fillRoundRect(x, 8, 38, 38, 6, GxEPD_WHITE);
+    if (event == 'T' || event == 'R' || event == 'B') {
+      const bool both = event == 'B';
+      c.fillRoundRect(x + 2, 10, 34, 34, 4, event == 'T' ? GxEPD_BLACK : GxEPD_BLUE);
+      if (both) {
+        c.fillRoundRect(x + 2, 10, 17, 34, 4, GxEPD_BLACK);
+        c.fillRect(x + 15, 10, 4, 34, GxEPD_BLACK);
+        bin(c, x + 10, 27, false, true);
+      }
+      bin(c, x + (both ? 27 : 19), 27, event != 'T', both);
+    } else {
+      const char initial[] = {"SMTWTFS"[i], 0};
+      label(c, bold, initial, x + 19, 35);
+    }
+    if (i == s.weekday) c.fillRoundRect(x, 49, 38, 4, 2, GxEPD_YELLOW);
+  }
+  label(c, small, s.shortDate, 349, 33, GxEPD_WHITE, Align::Center, 72);
 }
 
 inline void header(Adafruit_GFX& c, const Snapshot& s, Screen mode, int16_t localC,
                    float batteryVoltage) {
   const bool waiting = mode == Screen::Waiting;
   const bool stale = mode == Screen::Stale;
-  label(c, bold, waiting ? "Waiting for data" : s.date, 15, 36, GxEPD_BLACK, Align::Left, 316);
+  if (mode == Screen::Fresh && s.week[0]) weekRow(c, s);
+  else label(c, bold, waiting ? "Waiting for data" : s.date, 15, 36, GxEPD_WHITE, Align::Left, 358);
   char value[7] = "?";
   if (localC != kUnknown) snprintf(value, sizeof(value), "%d", int(localC));
-  const int right = 385 + (int(measure(c, bold, value).w) - 26) / 2;
-  label(c, bold, value, right, 36, GxEPD_BLUE, Align::Right);
-  c.drawCircle(right + 5, 22, 3, GxEPD_BLUE);
-  c.drawCircle(right + 5, 22, 2, GxEPD_BLUE);
+  const int right = 410 + measure(c, bold, value).w / 2;
+  label(c, bold, value, right, 36, GxEPD_WHITE, Align::Right);
+  c.drawCircle(right + 5, 22, 3, GxEPD_WHITE);
+  c.drawCircle(right + 5, 22, 2, GxEPD_WHITE);
   char battery[8];
   if (batteryLabel(batteryVoltage, battery)) {
-    const uint16_t ink = batteryVoltage <= 3.5f ? GxEPD_RED : GxEPD_BLACK;
-    label(c, bold, battery, 513, 36, ink, Align::Right, 94);
+    const uint16_t ink = batteryVoltage <= 3.5f ? GxEPD_RED : GxEPD_WHITE;
+    label(c, bold, battery, 517, 36, ink, Align::Right, 75);
   }
   const int minute = snapshotMinute(s, mode);
   if (stale) label(c, small, "STALE", 585, 34, GxEPD_RED, Align::Right);
   else if (minute >= 0) minutePie(c, minute);
-  c.fillRect(15, 54, 570, 3, GxEPD_BLACK);
 }
 
 // The bundled ASCII fonts omit the degree sign. Include its width when centering.
-inline void temperature(Adafruit_GFX& c, int16_t value, int x, int y) {
+inline void temperature(Adafruit_GFX& c, int16_t value, int x, int y, int width) {
   if (value == kUnknown) {
     label(c, jumbo, "?", x, y + 17);
     return;
@@ -106,9 +165,11 @@ inline void temperature(Adafruit_GFX& c, int16_t value, int x, int y) {
   char text[7];
   snprintf(text, sizeof(text), "%d", int(value));
   Bounds b = measure(c, jumbo, text, 2);
-  const bool compact = b.w + 30 > 180;
+  const bool compact = b.w + 30 > width;
   if (compact) b = measure(c, large, text, 2);
-  const int radius = compact ? 8 : 11;
+  const bool smallest = b.w + 22 > width;
+  if (smallest) b = measure(c, jumbo, text);
+  const int radius = smallest ? 6 : compact ? 8 : 11;
   const int left = x - (b.w + 2 * radius + 6) / 2;
   const int top = y - b.h / 2;
   c.setCursor(left - b.x, top - b.y);
@@ -174,18 +235,34 @@ inline void lightIcon(Adafruit_GFX& c, const char* state, int x, int y) {
   }
 }
 
+constexpr int columnX[] = {105, 300, 495};
+
 inline void weather(Adafruit_GFX& c, const Snapshot& s, Screen mode) {
+  for (int x : columnX) c.fillRoundRect(x - 90, 59, 181, 120, 11, GxEPD_WHITE);
   const Icon icon = iconFor(s.condition);
-  weatherIcon(c, icon);
+  weatherIcon(c, icon, columnX[0], 118);
   if (icon == Icon::Unknown || icon == Icon::Alert) {
-    label(c, jumbo, icon == Icon::Alert ? "!" : "?", 73, 151);
+    label(c, jumbo, icon == Icon::Alert ? "!" : "?", columnX[0], 135);
   }
-  constexpr int centerY = 132;
-  temperature(c, snapshotCelsius(s.outdoor), 229, centerY);
-  c.fillRect(325, 80, 2, 104, GxEPD_BLACK);
+  temperature(c, snapshotCelsius(s.outdoor), columnX[1], 103, 169);
+  label(c, bold, "Outside", columnX[1], 166);
   const bool lit = mode == Screen::Fresh && s.garageLit;
-  temperature(c, snapshotCelsius(s.rooms[2][0]), lit ? 417 : 456, centerY);
-  if (lit) lightIcon(c, "on", 546, centerY);
+  temperature(c, snapshotCelsius(s.rooms[2][0]), lit ? 476 : columnX[2], 103, lit ? 131 : 169);
+  label(c, bold, "Garage", columnX[2], 166);
+  if (lit) {
+    // Leave the full-sized light icons to the equipment badges.
+    const int x = 562, y = 100;
+    c.fillCircle(x, y, 11, GxEPD_BLACK);
+    c.fillCircle(x, y, 9, GxEPD_YELLOW);
+    c.fillRect(x - 5, y + 10, 11, 2, GxEPD_BLACK);
+    c.fillRect(x - 4, y + 14, 9, 2, GxEPD_BLACK);
+    c.fillRect(x - 2, y + 18, 5, 2, GxEPD_BLACK);
+    for (int i : {-1, 1}) {
+      c.fillRect(x + i * 16 - 2, y - 1, 5, 2, GxEPD_ORANGE);
+      for (int j : {-1, 1})
+        c.drawLine(x + i * 10, y + j * 9, x + i * 14, y + j * 13, GxEPD_ORANGE);
+    }
+  }
 }
 
 inline void fridgeIcon(Adafruit_GFX& c, const char* state, int x, int y) {
@@ -211,11 +288,9 @@ inline void fridgeIcon(Adafruit_GFX& c, const char* state, int x, int y) {
 
 // x and y locate the icon. Each block reserves the same baseline below it.
 inline void block(Adafruit_GFX& c, int x, int y, const char* name, uint16_t ink = GxEPD_BLACK) {
-  c.drawRoundRect(x - 90, y - 41, 181, 109, 10, GxEPD_BLACK);
+  c.fillRoundRect(x - 90, y - 41, 181, 109, 11, GxEPD_WHITE);
   label(c, bold, name, x, y + 57, ink, Align::Center, 169);
 }
-
-constexpr int columnX[] = {105, 300, 495};
 
 inline void entryRow(Adafruit_GFX& c, const Snapshot& s, int y) {
   static const char* const names[] = {"Front", "Side", "Back"};
@@ -230,22 +305,22 @@ inline void entryRow(Adafruit_GFX& c, const Snapshot& s, int y) {
 }
 
 inline void statusGrid(Adafruit_GFX& c, const Snapshot& s) {
-  // Tighten the gaps only on pickup days. The last tile ends at y=419
+  // Tighten the gaps only on pickup days. The last tile ends at y=414
   // with the reminder, leaving room for the 12 pt font's descenders.
   const bool reminder = s.pickup[0] != 0;
-  entryRow(c, s, reminder ? 239 : 246);
-  const int y = reminder ? 352 : 366;
+  entryRow(c, s, reminder ? 228 : 236);
+  const int y = reminder ? 347 : 361;
   block(c, columnX[0], y, "Fridge", !strcmp(s.doors[3], "open") ? GxEPD_RED : GxEPD_BLACK);
   fridgeIcon(c, s.doors[3], columnX[0], y);
   block(c, columnX[1], y, "Plants");
   lightIcon(c, s.lights[0], columnX[1], y);
   block(c, columnX[2], y, "I Love Lamp");
   lightIcon(c, s.lights[1], columnX[2], y);
-  if (reminder) label(c, bold, s.pickup, 300, 440, GxEPD_BLUE, Align::Center, 570);
+  if (reminder) label(c, bold, s.pickup, 300, 439, GxEPD_WHITE, Align::Center, 570);
 }
 
 inline void climatePanel(Adafruit_GFX& c, const FrameClimate& local) {
-  c.drawFastHLine(15, 289, 570, GxEPD_BLACK);
+  c.fillRoundRect(15, 282, 571, 157, 11, GxEPD_WHITE);
   label(c, small, "Frame temperature", 26, 313, GxEPD_BLACK, Align::Left);
   label(c, small, "Humidity", 509, 313);
   char rh[8] = "?";
@@ -300,30 +375,41 @@ inline void entryView(Adafruit_GFX& c, const Snapshot& s, Screen mode, const Fra
     }
     char summary[8];
     snprintf(summary, sizeof(summary), "%d / 3", locked);
+    c.fillRoundRect(210, 66, 181, 60, 11, GxEPD_WHITE);
     lockIcon(c, 253, 96, true);
     label(c, large, summary, 325, 109);
     entryRow(c, s, 186);
   } else {
     label(c, large, "Entry states hidden", 300, 162, GxEPD_RED);
-    label(c, body, "No fresh Home Assistant sample", 300, 211);
+    label(c, body, "No fresh Home Assistant sample", 300, 211, GxEPD_WHITE);
   }
   climatePanel(c, local);
 }
 
 }  // namespace dashboard
 
-// The caller clears each page to white and disables wrapping. The renderer
-// never reads the clock, MQTT or live sensors during a frame.
+inline void drawEmptyBattery(Adafruit_GFX& canvas) {
+  canvas.fillScreen(GxEPD_BLACK);
+  canvas.fillRoundRect(104, 132, 364, 184, 33, GxEPD_WHITE);
+  canvas.fillRoundRect(116, 144, 340, 160, 21, GxEPD_BLACK);
+  canvas.fillRoundRect(478, 192, 18, 64, 9, GxEPD_WHITE);
+  canvas.fillRect(478, 192, 8, 64, GxEPD_WHITE);
+  canvas.fillRoundRect(126, 154, 21, 140, 10, GxEPD_RED);
+}
+
+// Each page uses the same snapshot. Never read the clock, MQTT or live
+// sensors during a frame.
 inline void drawDashboard(Adafruit_GFX& canvas, const Snapshot& sample, Screen mode,
                           View view, const FrameClimate& climate, float batteryVoltage = NAN) {
+  canvas.fillScreen(GxEPD_BLACK);
   dashboard::header(canvas, sample, mode, climate.degreesC(), batteryVoltage);
   if (view == View::Entries) {
     dashboard::entryView(canvas, sample, mode, climate);
     return;
   }
   if (mode == Screen::Waiting) {
-    dashboard::label(canvas, dashboard::large, "WAITING FOR DATA", 300, 222);
-    dashboard::label(canvas, dashboard::body, "No verified Home Assistant sample", 300, 267);
+    dashboard::label(canvas, dashboard::large, "WAITING FOR DATA", 300, 222, GxEPD_WHITE);
+    dashboard::label(canvas, dashboard::body, "No verified Home Assistant sample", 300, 267, GxEPD_WHITE);
     return;
   }
   dashboard::weather(canvas, sample, mode);

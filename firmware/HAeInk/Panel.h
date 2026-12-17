@@ -61,7 +61,7 @@ void reportTiming(const char* phase, uint32_t elapsed, bool ok) {
 }
 
 bool showFrame(const Snapshot& sample, Screen mode, View view, const FrameClimate& climate,
-               float batteryVoltage) {
+               float batteryVoltage, bool batteryLow) {
   static bool initialized = false;
   if (!initialized) {
     display.init(115200, true, 2, false, SPI, SPISettings(2000000, MSBFIRST, SPI_MODE0));
@@ -78,8 +78,8 @@ bool showFrame(const Snapshot& sample, Screen mode, View view, const FrameClimat
   uint16_t pages = 0;
   if (ready) {
     do {
-      // firstPage() and nextPage() clear each page to white.
-      drawDashboard(display, sample, mode, view, climate, batteryVoltage);
+      if (batteryLow) drawEmptyBattery(display);
+      else drawDashboard(display, sample, mode, view, climate, batteryVoltage);
       ++pages;
     } while (display.nextPage());  // one refresh, then powerOff()
     Serial.print("Pages sent: ");

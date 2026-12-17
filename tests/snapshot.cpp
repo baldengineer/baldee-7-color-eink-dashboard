@@ -32,6 +32,33 @@ int main() {
   assert(!strcmp(sample.lights[0], "on") && !strcmp(sample.lights[1], "off"));
   assert(!sample.garageLit);
   assert(!sample.pickup[0]);
+  assert(!sample.week[0] && !sample.shortDate[0]);
+
+  data["week"] = "T..B.R.";
+  assert(!decode());
+  data["weekday"] = 0;
+  data["short_date"] = "Jan 15";
+  assert(decode() && !strcmp(sample.week, "T..B.R.") && sample.weekday == 0);
+  assert(!strcmp(sample.shortDate, "Jan 15"));
+  data["weekday"] = 6;
+  data["week"] = "......X";  // Future markers must not invalidate the whole snapshot.
+  assert(decode() && sample.weekday == 6);
+  for (int invalid : {-1, 7, 256}) {
+    data["weekday"] = invalid;
+    assert(!decode());
+  }
+  data["weekday"] = "1";
+  assert(!decode());
+  data["weekday"] = 1;
+  for (const char* invalid : {"", "......", "........", "...\n...", "Monday\t"}) {
+    data["week"] = invalid;
+    assert(!decode());
+  }
+  data.remove("week");
+  assert(!decode());
+  data.remove("weekday");
+  data.remove("short_date");
+  assert(decode() && !sample.week[0] && !sample.shortDate[0]);
 
   data["pickup"] = "Recycling today  /  Trash tomorrow";
   assert(decode() && !strcmp(sample.pickup, "Recycling today  /  Trash tomorrow"));

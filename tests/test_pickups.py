@@ -40,14 +40,17 @@ class PickupTest(unittest.TestCase):
         template = config["actions"][-1]["data"]["payload"]
         self.snapshot = env.from_string(template.replace("%-d", "%d").replace("%-I", "%I"))
 
-    def render(self, day, pickups):
+    def payload(self, day, pickups):
         now = datetime.fromisoformat(day).replace(tzinfo=ZoneInfo("America/Chicago"))
         payload = self.snapshot.render(
             now=lambda: now,
             states=lambda entity: pickups if entity == "sensor.chicago_cart_pickups" else "unknown",
         )
         self.assertLessEqual(len(payload.encode()), 1024)
-        label = json.loads(payload)["pickup"]
+        return json.loads(payload)
+
+    def render(self, day, pickups):
+        label = self.payload(day, pickups)["pickup"]
         if label is not None:
             self.assertLessEqual(len(label.encode("ascii")), 47)
         return label
@@ -87,6 +90,27 @@ class PickupTest(unittest.TestCase):
         ]:
             with self.subTest(day=day):
                 self.assertEqual(self.render(day, pickups), expected)
+
+    def test_sunday_first_week(self):
+        schedule = "Recycling 2026-12-17, Trash 2026-12-22, Recycling 2026-12-24"
+        today = self.payload("2026-12-17", schedule)
+        self.assertEqual(today["week"], "..T.R..")
+        self.assertEqual(today["weekday"], 4)
+        self.assertEqual(today["short_date"], "Dec 17")
+        self.assertEqual(self.payload("2026-12-22", schedule)["week"], "..T.R..")
+        self.assertEqual(self.payload("2026-12-23", schedule)["week"], "....R..")
+        self.assertEqual(self.payload("2026-12-23", "unavailable")["week"], ".......")
+        self.assertEqual(self.payload("2026-12-17", "Trash 2026-12-24")["week"], ".......")
+
+    def test_week_rollover(self):
+        schedule = "Trash 2026-12-26, Recycling 2026-12-27, Trash 2026-12-27, Trash 2027-01-01"
+        saturday = self.payload("2026-12-26", schedule)
+        self.assertEqual(saturday["weekday"], 6)
+        self.assertEqual(saturday["week"], "B....TT")
+        self.assertEqual(saturday["pickup"], "Trash today / Recycling + trash tomorrow")
+        sunday = self.payload("2026-12-27", schedule)
+        self.assertEqual(sunday["weekday"], 0)
+        self.assertEqual(sunday["week"], "B....T.")
 
     def test_crossovers(self):
         self.assertIsNone(self.render("2026-12-17", "unavailable"))

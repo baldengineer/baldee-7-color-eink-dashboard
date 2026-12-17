@@ -71,13 +71,23 @@ actions:
         {% set garage_lux = states('sensor.garage_baldsense_garage_estimated_illuminance') %}
         {% set plant_lux = states('sensor.trisensor_illuminance') %}
 
-        {# Check the service date, including when tomorrow crosses a year boundary. #}
+        {# Each box shows the next occurrence of that weekday, starting today.
+           Keep the Tuesday exception for text reminders only. #}
         {% set pickups = states('sensor.chicago_cart_pickups').split(', ') %}
+        {% set weekday = sampled.isoweekday() % 7 %}
+        {% set week = namespace(codes='') %}
+        {% for slot in range(7) %}
+          {% set day = sampled.date() + timedelta(days=(slot - weekday) % 7) %}
+          {% set recycle = 'Recycling ' ~ day.isoformat() in pickups %}
+          {% set trash = 'Trash ' ~ day.isoformat() in pickups %}
+          {% set code = 'B' if trash and recycle else 'T' if trash else 'R' if recycle else '.' %}
+          {% set week.codes = week.codes ~ code %}
+        {% endfor %}
         {% set reminder = namespace(lines=[], previous=none) %}
         {% for offset, when in [(0, 'today'), (1, 'tomorrow')] %}
-          {% set day = sampled.date() + timedelta(days=offset) %}
-          {% set recycle = 'Recycling ' ~ day.isoformat() in pickups %}
-          {% set trash = day.weekday() != 1 and 'Trash ' ~ day.isoformat() in pickups %}
+          {% set slot = (weekday + offset) % 7 %}
+          {% set recycle = week.codes[slot] in ['R', 'B'] %}
+          {% set trash = slot != 2 and week.codes[slot] in ['T', 'B'] %}
           {% if recycle or trash %}
             {% set carts = 'Recycling + trash' if recycle and trash else 'Recycling' if recycle else 'Trash' %}
             {% if carts == reminder.previous %}
@@ -92,6 +102,9 @@ actions:
           'v': 1,
           'ts': as_timestamp(sampled) | int,
           'date': sampled.strftime('%A, %B %-d'),
+          'short_date': sampled.strftime('%b %-d'),
+          'weekday': weekday,
+          'week': week.codes,
           'time': sampled.strftime('%-I:%M %p'),
           'pickup': reminder.lines | join(' / ') or none,
           'weather': {

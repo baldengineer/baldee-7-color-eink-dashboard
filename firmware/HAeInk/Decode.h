@@ -103,6 +103,18 @@ inline bool decodeSnapshot(const uint8_t* payload, size_t length, Snapshot& out)
   const auto pickup = data["pickup"];
   out.pickup[0] = 0;
   if (!pickup.isUnbound() && !readText(pickup, out.pickup)) return false;
+  // A retained v1 snapshot without a week still has the full date.
+  // Future event codes fall back to the weekday initial on older firmware.
+  const auto week = data["week"];
+  const auto weekday = data["weekday"];
+  out.week[0] = out.shortDate[0] = 0;
+  out.weekday = 0;
+  if (!week.isNull() || !weekday.isNull()) {
+    if (!readText(week, out.week, false) || strlen(out.week) != 7 ||
+        !weekday.is<uint8_t>() || weekday.as<uint8_t>() > 6) return false;
+    out.weekday = weekday.as<uint8_t>();
+    if (!data["short_date"].isNull() && !readText(data["short_date"], out.shortDate)) return false;
+  }
   return out.ts >= kEarliestEpoch &&
          readText(data["date"], out.date, false) && readText(data["time"], out.time, false) &&
          readText(weather["condition"], out.condition) && reading(weather["temp_f"], out.outdoor) &&
