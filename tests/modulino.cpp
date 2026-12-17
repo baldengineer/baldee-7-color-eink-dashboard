@@ -3,27 +3,44 @@
 #include <cmath>
 #include <cstdio>
 #include <initializer_list>
+#include <vector>
 #include "../firmware/HAeInk/DashboardState.h"
 #include "../firmware/HAeInk/FrameClimate.h"
 #include "../firmware/HAeInk/Knocks.h"
 #include "../firmware/HAeInk/Thermo.h"
 
 // Simulate one latched bit, cleared only when TAP_SRC is read.
-struct {
+struct FakeWire {
   bool present = true;
-  uint8_t address, reg, bytes, registers[256]{};
+  uint8_t device = 0x6a, wrongIds = 0;
+  uint8_t address, reg, bytes, pending, registers[256]{}, nacks[256]{};
+  unsigned attempts[256]{};
+  std::vector<uint32_t> delays;
   void beginTransmission(uint8_t addr) { address = addr; bytes = 0; }
   void write(uint8_t data) {
     if (!bytes++) reg = data;
-    else registers[reg] = data;
+    else pending = data;
   }
-  int endTransmission(bool = true) { return present && address == 0x6a ? 0 : 2; }
+  int endTransmission(bool = true) {
+    ++attempts[reg];
+    if (!present || address != device) return 2;
+    if (nacks[reg]) {
+      --nacks[reg];
+      return 3;
+    }
+    if (bytes == 2) registers[reg] = pending;
+    return 0;
+  }
   int requestFrom(uint8_t addr, int count) {
     assert(addr == address && count == 1);
     return 1;
   }
   int read() {
-    if (reg == 0x0f) return 0x6c;
+    if (reg == 0x0f) {
+      if (!wrongIds) return 0x6c;
+      --wrongIds;
+      return 0xff;
+    }
     assert(reg == 0x1c);
     const auto source = registers[reg];
     registers[reg] = 0;
@@ -37,10 +54,67 @@ auto& Wire = testBus;
 auto& Wire1 = testBus;
 #endif
 #if defined(ARDUINO_FEATHER_ESP32) || defined(ARDUINO_FEATHERS3NEO)
-void delay(uint32_t ms) { assert(ms == 2 || ms == 5); }
+void delay(uint32_t ms) {
+  assert(ms == 2 || ms == 5);
+  testBus.delays.push_back(ms);
+}
 #endif
 struct { void println(const char*) {} } Serial;
 #include "../firmware/HAeInk/Movement.h"
+
+void movementStartup() {
+  Movement cold, failed;
+#if HA_EINK_ESP32
+  TapDiagnostics stats;
+  cold.track(stats);
+  failed.track(stats);
+#endif
+
+  // WHO_AM_I first NACKs, then returns a stale ID. Two different writes
+  // also need retries, without replaying earlier settings.
+  testBus = {};
+  testBus.nacks[0x0f] = 1;
+  testBus.wrongIds = 1;
+  testBus.nacks[0x57] = 1;
+  testBus.nacks[0x5e] = 2;
+  testBus.knock();
+  cold.poll(0);
+#if HA_EINK_ESP32
+  assert(cold.idle().address == 0x6a && cold.remainingMs(0) == 40);
+  assert((testBus.delays == std::vector<uint32_t>{2, 5, 2, 2, 5}));
+  assert(testBus.attempts[0x0f] == 3 && testBus.attempts[0x11] == 1);
+  assert(testBus.attempts[0x57] == 2 && testBus.registers[0x57] == 5);
+  assert(testBus.attempts[0x5e] == 3 && testBus.registers[0x5e] == 0x40);
+  assert(testBus.attempts[0x1c] == 1 && !testBus.registers[0x1c]);
+  assert(!stats.readErrors && !stats.readRecoveries && !stats.readFailures && !stats.taps);
+#else
+  assert(cold.remainingMs(0) == 30000 && testBus.attempts[0x0f] == 2);
+  assert(!testBus.attempts[0x11]);
+#endif
+
+  // Exhausting one write must stop configuration before reading TAP_SRC.
+  testBus = {};
+  testBus.nacks[0x57] = 3;
+  failed.poll(0);
+  assert(!failed.idle().address && failed.remainingMs(29999) == 1);
+  assert(testBus.attempts[0x57] == (HA_EINK_ESP32 ? 3 : 1));
+  assert(!testBus.registers[0x57] && !testBus.attempts[0x58] && !testBus.attempts[0x1c]);
+#if HA_EINK_ESP32
+  assert((testBus.delays == std::vector<uint32_t>{2, 5}));
+#endif
+
+  // Recover at the alternate address on the normal 30 s re-probe.
+  testBus = {};
+  testBus.device = 0x6b;
+  failed.poll(30000);
+  assert(failed.idle().address == 0x6b && failed.remainingMs(30000) == 40);
+  assert(testBus.attempts[0x0f] == (HA_EINK_ESP32 ? 4 : 2));
+  assert(testBus.attempts[0x1c] == 1);  // valid zero clears the latch once
+#if HA_EINK_ESP32
+  assert(!stats.readErrors && !stats.readRecoveries && !stats.readFailures && !stats.taps);
+#endif
+  testBus = {};
+}
 
 void movementPolling() {
   constexpr uint32_t start = UINT32_MAX - 200;
@@ -370,6 +444,7 @@ void interruptGestures() {
 
 int main() {
   gestures();
+  movementStartup();
   movementPolling();
   interruptGestures();
   refreshAndView();

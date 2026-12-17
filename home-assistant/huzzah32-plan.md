@@ -59,7 +59,9 @@ Both ESP32 Feathers report the following seven entities through the existing MQT
 
 After a timer or INT1 wake from deep sleep, the firmware initializes I²C and waits 5 ms before the first sensor read. This pause leaves the read counters unchanged.
 
-After a failed transfer the firmware waits 2 ms before retrying, then 5 ms before a final try. A successful read clears the latch, so even a valid zero ends the retry sequence. The counters include the initial latch clear when configuring Movement. An unsuccessful address probe or configuration write can leave the mode at `missing` without a tap read error.
+On both ESP32 Feathers, the firmware retries a failed transfer after 2 ms and again after 5 ms. During setup it checks each candidate address for the expected `WHO_AM_I` value before writing, then retries individual configuration writes as needed. If setup fails, Movement stays `missing` until a later probe succeeds. The next probe is due after 30 seconds.
+
+The tap read counters cover only `TAP_SRC` transfers, including the initial latch clear during setup. A successful read clears the latch, so even a valid zero ends the retry sequence. Address probes and configuration writes do not increment those counters.
 
 For a battery test, wait until the frame is idle, then tap once. A rise in both **INT1 wakes** and **Detected taps** shows a deep wake and a tap read during the interval. A rise in **Tap read recoveries** shows that retries helped. A single tap leaves the LED and screen unchanged.
 

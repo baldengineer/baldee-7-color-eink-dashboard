@@ -90,24 +90,32 @@ class Movement {
   TapDiagnostics* stats = nullptr;
 #endif
 
-  // TAP_SRC is read-to-clear. Retry only a failed transfer, never a valid
-  // zero. Keep the sensor address and the current gesture until exhausted.
-  bool readTapSource(uint8_t& source) {
-    if (readRegister(0x1c, source)) return true;
+  // Retry a single operation. Only TAP_SRC transfers belong in the tap counters.
+  template <typename Transfer>
+  bool withRetries(Transfer transfer, bool tapRead = false) {
+    if (transfer()) return true;
 #if HA_EINK_ESP32
-    if (stats) ++stats->readErrors;
+    auto* counters = tapRead ? stats : nullptr;
+    if (counters) ++counters->readErrors;
     static constexpr uint8_t backoffMs[] = {2, 5};
     for (uint8_t wait : backoffMs) {
       delay(wait);
-      if (readRegister(0x1c, source)) {
-        if (stats) ++stats->readRecoveries;
+      if (transfer()) {
+        if (counters) ++counters->readRecoveries;
         return true;
       }
-      if (stats) ++stats->readErrors;
+      if (counters) ++counters->readErrors;
     }
-    if (stats) ++stats->readFailures;
+    if (counters) ++counters->readFailures;
+#else
+    (void)tapRead;
 #endif
     return false;
+  }
+
+  bool readTapSource(uint8_t& source) {
+    // TAP_SRC is read-to-clear. A valid zero ends retries, too.
+    return withRetries([&] { return readRegister(0x1c, source); }, true);
   }
 
   bool readRegister(uint8_t reg, uint8_t& value) {
@@ -124,7 +132,8 @@ class Movement {
   bool configure() {
     uint8_t value;
     for (address = 0x6a; address <= 0x6b; ++address) {
-      if (readRegister(0x0f, value) && value == 0x6c) break;  // WHO_AM_I
+      // Confirm WHO_AM_I before writing anything at this address.
+      if (withRetries([&] { return readRegister(0x0f, value) && value == 0x6c; })) break;
     }
     if (address > 0x6b) {
       address = 0;
@@ -146,10 +155,13 @@ class Movement {
       {0x5e, 0x40},       // MD1_CFG: single tap on INT1
     };
     for (const auto& setting : settings) {
-      modulinoWire.beginTransmission(address);
-      modulinoWire.write(setting[0]);
-      modulinoWire.write(setting[1]);
-      if (modulinoWire.endTransmission() != 0) {
+      const auto writeSetting = [&] {
+        modulinoWire.beginTransmission(address);
+        modulinoWire.write(setting[0]);
+        modulinoWire.write(setting[1]);
+        return modulinoWire.endTransmission() == 0;
+      };
+      if (!withRetries(writeSetting)) {
         address = 0;
         return false;
       }
