@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="150mm" height="150mm" viewBox="0 0 150 150">
+  <title>HA eInk wall hanging guide for a 150 mm square laser bed</title>
+  <desc>Cut blue first and red last at actual size. Face the wall with UP readable and the arrow pointing up.</desc>
+  <!-- 172 x 24 mm strip rotated -45 degrees about its center. All coordinates in mm. -->
+  <!-- Pencil holes 17, 117 and 155 mm from the left and 9 mm below the top. -->
+  <circle id="hole-17" cx="24.08831" cy="121.66905" r="1" fill="none" stroke="#0000ff" stroke-width="0.1"/>
+  <circle id="hole-117" cx="94.79899" cy="50.95837" r="1" fill="none" stroke="#0000ff" stroke-width="0.1"/>
+  <circle id="hole-155" cx="121.66905" cy="24.08831" r="1" fill="none" stroke="#0000ff" stroke-width="0.1"/>
+  <!-- Stencil lettering keeps the guide readable from only the correct side. -->
+  <path id="arrow" fill="none" stroke="#0000ff" stroke-width="0.1"
+        d="M 68.49462 68.49462 L 74.43431 68.49462 L 72.17157 70.75736 L 74.43431 73.02010 L 73.02010 74.43431 L 70.75736 72.17157 L 68.49462 74.43431 Z"/>
+  <path id="letter-u" fill="none" stroke="#0000ff" stroke-width="0.1"
+        d="M 70.89878 79.38406 L 71.95944 78.32340 L 75.14142 81.50538 L 75.84853 81.50538 L 76.76777 80.58614 L 76.76777 79.87904 L 73.58579 76.69706 L 74.64645 75.63640 L 78.32340 79.31335 L 78.32340 81.01041 L 76.27279 83.06102 L 74.57574 83.06102 Z"/>
+  <path id="letter-p" fill="none" stroke="#0000ff" stroke-width="0.1"
+        d="M 80.23259 79.10122 L 75.70711 74.57574 L 78.67696 71.60589 L 80.23259 71.60589 L 81.85894 73.23223 L 81.85894 74.78787 L 80.79828 75.84853 L 79.87904 74.92929 L 80.37401 74.43431 L 80.37401 73.86863 L 79.59619 73.09081 L 79.03051 73.09081 L 77.68701 74.43431 L 81.29325 78.04056 Z"/>
+  <!-- Straight top edge for leveling. The bottom V marks the case center at 86 mm. -->
+  <path id="perimeter" fill="none" stroke="#ff0000" stroke-width="0.1"
+        d="M 5.70354 127.32590 L 127.32590 5.70354 L 144.29646 22.67410 L 84.89949 82.07107 L 82.07107 82.07107 L 82.07107 84.89949 L 22.67410 144.29646 Z"/>
+</svg>

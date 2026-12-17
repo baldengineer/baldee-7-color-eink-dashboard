@@ -50,7 +50,9 @@ The hatch assumes a **50.5 × 62.5 × 8.1 mm** pack including seams and protecti
 
 Verify pack compatibility, polarity through the extension and the manufacturer's usage limits before connecting. The [Adafruit 2500 mAh reference pack](https://www.adafruit.com/product/328) prohibits unattended use or charging. Its dimensions are a fit reference only.
 
-Mark all three upper crosses on the template, 9 mm down and 17, 117 and 155 mm from the left edge. Test the screw heads in the keyholes and leave room to lift the case 9 mm. To change the pack, unplug USB, lift the case off the wall and undo just the four countersunk hatch screws. Support the hatch and unplug the extension by its housings before releasing the straps.
+Use the [laser-cut paper guide](../hanging-guide.svg) with the [cutting and alignment instructions](../README.md#paper-hanging-guide), or mark all three upper crosses on the printed template, 9 mm down and 17, 117 and 155 mm from the left edge. Test the screw heads in the keyholes and leave room to lift the case 9 mm.
+
+To change the pack, unplug USB, lift the case off the wall and undo just the four countersunk hatch screws. Support the hatch and unplug the extension by its housings before releasing the straps.
 
 ## CAD and verification
 

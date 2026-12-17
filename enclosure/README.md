@@ -27,6 +27,12 @@ The facing directions are for the view above. The Uno sits 4.5 mm higher than th
 
 These are CAD previews. The colors are illustrative. Screws, straps and wiring are omitted from the exterior views.
 
+## Paper hanging guide
+
+The [laser-cut SVG](hanging-guide.svg) fits both cases. The 172 × 24 mm strip sits at 45° on a 150 × 150 mm page. Import at actual size and center the design on the bed. The cut paths should span **138.59 × 138.59 mm**. Cut the blue openings first, then the red outline.
+
+Hold the guide against the wall with **UP** readable and the arrow pointing up. The straight top and the two ends match the case edges. The V on the bottom marks the center. Level the top edge and mark through the three 2 mm round holes. Check that the two closest marks are on the right.
+
 ## Fit checks
 
 | Check on your parts | Allowance in the design |
@@ -74,7 +80,7 @@ Place the backplate with its flat **wall side up** and the hatch removed. Suppor
 4. **Route the leads and close the case.** Keep leads clear of the keyholes, mounting columns, hatch and display flex. Leave slack for service. Check the charge cable fits before tightening the four outer rear screws. The enclosure assumes an internal power connection and does not specify or validate an electrical feed to the Uno.
 5. **Load the hatch.** Smooth the strap slots and shelf edges. Thread each strap flat across the outside recess and back through the two slots. Use a smooth insulating liner, then rest the pack on the split shelf with leads down. Use soft nonconductive spacers for smaller packs. Secure the straps loosely enough to avoid compressing the pouch. Leave the center gap clear for wires.
 6. **Connect and check.** With charging disconnected, mate the battery connector through the lower extension of the opening. Leave enough slack to lift the hatch without pulling the connector. Tuck the lead loop away from the seam and screws. Fasten the four flat heads. Check that the hatch sits flat without pressure.
-7. **Hang it.** Level the template and mark the three upper crosses. Leave just over 4 mm beneath each head to start. Pass all three heads through the large holes and lower the unit 9 mm into the narrow slots. Adjust the screws for a close fit. Leave room to lift the case off again.
+7. **Hang it.** Use the [paper hanging guide](#paper-hanging-guide) or level the printed template and mark the three upper crosses. Leave just over 4 mm beneath each head to start. Pass all three heads through the large holes and lower the unit 9 mm into the narrow slots. Adjust the screws for a close fit. Leave room to lift the case off again.
 
 **To change the pack**, disconnect the charger, switch the device off if equipped, lift the frame 9 mm and take it off the wall. Remove only the four countersunk hatch screws. Support the hatch as it lifts. Unplug by the connector housing before releasing the straps. The four outer case screws stay in place.
 
