@@ -12,6 +12,11 @@ static_assert(SDA == 8 && SCL == 9 && A1 == 18 && LED_BUILTIN == 13 &&
               VBUS_SENSE == 15 && RGB_PWR == 39, "Check FeatherS3 Neo peripherals");
 
 inline void configureBoard() {
+#if ARDUINO_USB_CDC_ON_BOOT
+  // GxEPD2 logs inside timed panel operations. Drop USB output if the host
+  // stops reading so a full transmit buffer cannot trigger a display fault.
+  Serial.setTxTimeoutMs(0);
+#endif
   // Tap feedback uses the blue LED. Leave the RGB matrix and pixel unpowered.
   pinMode(RGB_PWR, OUTPUT);
   digitalWrite(RGB_PWR, LOW);

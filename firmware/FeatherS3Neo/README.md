@@ -42,6 +42,8 @@ In Home Assistant, open **eInk Dashboard FeatherS3 Neo → Diagnostic** and comp
 
 At 115200 baud, look for clock sync, an MQTT subscription, a fresh sample, 28 pages and panel hibernation. A first automatic frame can take three minutes to start. A panel fault stops writes until reset. If you powered up without the display, disconnect power, finish wiring and restart the board.
 
+With USB CDC enabled, the Neo drops log output when the transmit buffer fills so logging cannot hold up a panel refresh. To check this, leave USB connected and close the serial monitor. In Home Assistant, verify that **Last display refresh** advances after successive quarter-hour snapshots and **Display fault** stays off. Allow one more Wi-Fi check-in for the new refresh time to appear.
+
 If the upload verifies but serial shows `waiting for download`, release BOOT and press RESET once. After a manual bootloader entry, [USB Serial/JTAG can retain the download strap](https://docs.espressif.com/projects/esptool/en/latest/esp32s3/troubleshooting.html). A full reset with `esptool --chip esp32s3 --port COM28 --after watchdog-reset flash-id` also starts the installed firmware without rewriting flash.
 
 ## Power
