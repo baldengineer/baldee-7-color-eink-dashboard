@@ -1,0 +1,25 @@
+# Use the Display fault sensors and Discord notify entity from your installation.
+alias: eInk display fault – Discord
+description: >-
+  Notify Discord when either dashboard reports a display fault, including
+  the first report after reconnecting. Further check-ins stay silent while
+  the sensor remains on.
+mode: queued
+triggers:
+  - trigger: state
+    entity_id:
+      - binary_sensor.eink_dashboard_display_fault
+      - binary_sensor.eink_dashboard_feathers3_neo_display_fault
+    to: "on"
+    id: display_fault
+actions:
+  - alias: Prevent a false alert when running the actions manually
+    condition: trigger
+    id: display_fault
+  - action: notify.send_message
+    target:
+      entity_id: notify.home_assitant
+    data:
+      message: >-
+        **Display fault** — {{ device_name(trigger.entity_id) or trigger.entity_id }}
+        has stopped refreshing. Reset the board to resume updates.
