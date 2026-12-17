@@ -23,7 +23,7 @@ The existing MQTT device **eInk Dashboard** has ten enabled entities. A search f
 
 ## 2. Verify discovery and decide what to display
 
-Find **eInk Dashboard HUZZAH32** under **Settings → Devices & services → MQTT → Devices**. Confirm the model is **Adafruit HUZZAH32 ESP32 Feather** and the Uno remains a separate device. Expect **eight sensors and two binary sensors** on the Feather. Use the actual entity IDs assigned by Home Assistant. Match them by the `eink-<mac>_<key>` unique IDs from [Diagnostics.h](../firmware/HAeInk/Diagnostics.h).
+Find **eInk Dashboard HUZZAH32** under **Settings → Devices & services → MQTT → Devices**. Confirm the model is **Adafruit HUZZAH32 ESP32 Feather** and the Uno remains a separate device. Expect **14 sensors and three binary sensors** on the Feather. Use the actual entity IDs assigned by Home Assistant. Match them by the `eink-<mac>_<key>` unique IDs from [Diagnostics.h](../firmware/HAeInk/Diagnostics.h).
 
 | Existing Uno entity | Feather key | Action |
 | --- | --- | --- |
@@ -42,6 +42,24 @@ Find **eInk Dashboard HUZZAH32** under **Settings → Devices & services → MQT
 For an upgrade from the nine-entity Feather build, verify the next retained discovery message adds `eink-<mac>_battery_v` to the same device. Expect `device_class: voltage`, `unit_of_measurement: V`, `state_class: measurement` and `entity_category: diagnostic`. The existing diagnostics topic carries the reading. No additional broker topic is needed. The [onboard divider](../HUZZAH32.md#battery-voltage) measures VBAT at check-in. Ignore USB-only readings with no battery attached because the input can float. The sensor provides neither charge percentage nor charging status.
 
 Absent Thermo readings and initial refresh metrics can be unknown. The first snapshot can draw after the first network session ends. Allow another session for the new refresh information to arrive.
+
+### Tap diagnostics
+
+Both ESP32 Feathers report the following seven entities through the existing MQTT diagnostics topic. The counters survive deep sleep and start over on a cold boot, manual reset or failed session restore. Check the change in each value between reports. A tap does not start Wi-Fi.
+
+| Entity | MQTT key | What it measures |
+| --- | --- | --- |
+| INT1 wakes | `int1_wakes` | Deep-sleep resumes attributed to EXT0. Taps while awake or in light sleep do not increment it. |
+| Detected taps | `taps` | Individual single-tap flags read during normal monitoring, before debounce and grouping. |
+| Tap read errors | `tap_read_errors` | Each failed I²C transfer when reading `TAP_SRC`, including retries. |
+| Tap read recoveries | `tap_read_recoveries` | Reads that succeeded on the second or third attempt. |
+| Tap retries exhausted | `tap_read_failures` | Reads where all three attempts failed. The firmware drops the sensor address and schedules a probe in 30 seconds. |
+| Movement mode | `movement_mode` | `interrupt`, `polling` or `missing` at check-in. |
+| INT1 high | `int1_high` | Pin level at check-in. A brief pulse can pass between reports. Unknown if the pin is disabled. |
+
+After a failed transfer the firmware waits 2 ms before retrying, then 5 ms before a final try. A successful read clears the latch, so even a valid zero ends the retry sequence. The counters include the initial latch clear when configuring Movement. An unsuccessful address probe or configuration write can leave the mode at `missing` without a tap read error.
+
+For a battery test, wait until the frame is idle, then tap once. A rise in both **INT1 wakes** and **Detected taps** shows a deep wake and a tap read during the interval. A rise in **Tap read recoveries** shows that retries helped. A single tap leaves the LED and screen unchanged.
 
 ## 3. Check reporting and deployment timing
 

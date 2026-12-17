@@ -1,4 +1,4 @@
-// C++17 host checks with ArduinoJson 7 and -DARDUINO_FEATHER_ESP32.
+// C++17 host checks with ArduinoJson 7 and -DARDUINO_FEATHER_ESP32 or -DARDUINO_FEATHERS3NEO.
 #include <cassert>
 #include <cstdint>
 #include <cstdio>
@@ -8,11 +8,17 @@
 // the first latched tap. Fail on any access except reading TAP_SRC.
 struct {
   bool latched = false;
+  unsigned failuresLeft = 0, requests = 0, waits = 0;
   void beginTransmission(uint8_t address) { assert(address == 0x6b); }
   void write(uint8_t value) { assert(value == 0x1c); }
   int endTransmission(bool stop = true) { assert(!stop); return 0; }
   int requestFrom(uint8_t address, int count) {
     assert(address == 0x6b && count == 1);
+    ++requests;
+    if (failuresLeft) {
+      --failuresLeft;
+      return 0;  // failed transfer leaves the IMU latch asserted
+    }
     return count;
   }
   int read() {
@@ -21,6 +27,11 @@ struct {
     return source;
   }
 } Wire;
+void delay(uint32_t ms) {
+  assert(Wire.latched && Wire.waits < 2 && Wire.requests == Wire.waits + 1);
+  assert(ms == (Wire.waits ? 5U : 2U));
+  ++Wire.waits;
+}
 struct { void println(const char*) {} } Serial;
 #include "../firmware/HAeInk/HuzzahSleep.h"
 
@@ -46,7 +57,7 @@ void eligibility() {
   assert(eligible(s, 5000, false, false, true) == deepSleep::enabled);
 }
 
-void wakeGesture(int taps, bool timer) {
+void wakeGesture(int taps, bool timer, unsigned failures = 0) {
   DashboardSession before;
   Snapshot sample{};
   sample.ts = 1800000000;
@@ -68,9 +79,14 @@ void wakeGesture(int taps, bool timer) {
   DashboardSession after;
   Movement movement;
   movement.useInterrupt([] { return Wire.latched; });
+  Wire = {};
   Wire.latched = true;  // also possible when the timer wins
+  Wire.failuresLeft = failures;
   uint32_t offset = 0;
   assert(record.restore(after, movement, offset, 60, rtc + elapsed, timer));
+  auto& stats = after.diagnostics.movement;
+  movement.track(stats);
+  assert(stats.int1Wakes == (timer ? 0U : 1U));
   const uint32_t now = offset + 60;
   assert(now == 1000 + elapsed);
   assert(after.schedule.waitMs(now) == window - elapsed);
@@ -84,17 +100,59 @@ void wakeGesture(int taps, bool timer) {
   assert(strstr(payload, timer ? "\"uptime_s\":31" : "\"uptime_s\":4"));
   assert(strstr(payload, "\"refresh_ms\":19500"));
   assert(movement.remainingMs(now) == 0);
-  for (int ms = 0; ms <= (taps - 1) * 250 + 460; ms += 10) {
-    if (ms && ms % 250 == 0 && ms / 250 < taps) Wire.latched = true;
-    const Gesture result = movement.poll(now + ms);
+  // The physical interval includes startup. The first poll is 60 ms into it.
+  const int end = (taps - 1) * 250 + 460;
+  for (int ms = 60; ms <= end; ms += 10) {
+    if (ms % 250 == 0 && ms / 250 < taps) Wire.latched = true;
+    const Gesture result = movement.poll(offset + ms);
+    if (ms == 60) {
+      assert(Wire.requests == failures + 1 && Wire.waits == failures);
+      assert(stats.taps == 1 && stats.readErrors == failures);
+      assert(stats.readRecoveries == (failures ? 1U : 0U) && !stats.readFailures);
+    }
     assert(!Wire.latched);
-    if (ms == (taps - 1) * 250 + 460)
+    if (ms == end)
       assert(result == (taps == 2 ? Gesture::Double : Gesture::Triple));
     else assert(result == Gesture::None && movement.active());
   }
   assert(after.dashboard.toggleView(now) == !timer);
   assert(after.dashboard.due(now) == timer);
   assert(after.dashboard.due(31000));
+  assert(stats.taps == unsigned(taps) && movement.waitingForInterrupt());
+
+  // A timer wake retains the counters and does not count another INT1 wake.
+  record.save(after, movement.idle(), offset + end, rtc + elapsed + end - 60, 10000);
+  DashboardSession next;
+  Movement resumed;
+  resumed.useInterrupt([] { return Wire.latched; });
+  assert(record.restore(next, resumed, offset, 60, rtc + elapsed + end + 10000, true));
+  const auto& saved = next.diagnostics.movement;
+  assert(saved.int1Wakes == stats.int1Wakes && saved.taps == unsigned(taps));
+  assert(saved.readErrors == failures && saved.readRecoveries == (failures ? 1U : 0U));
+  assert(saved.readFailures == 0 && resumed.waitingForInterrupt());
+}
+
+void exhaustedRetries() {
+  deepSleep::Checkpoint record{};
+  record.save(DashboardSession{}, imu, 1000, rtc, 30000);
+  DashboardSession after;
+  Movement movement;
+  movement.useInterrupt([] { return Wire.latched; });
+  Wire = {};
+  Wire.latched = true;
+  Wire.failuresLeft = 3;
+  uint32_t offset = 0;
+  assert(record.restore(after, movement, offset, 60, rtc + 3210, false));
+  auto& stats = after.diagnostics.movement;
+  movement.track(stats);
+  const uint32_t now = offset + 60;
+  assert(movement.poll(now) == Gesture::None);
+  assert(Wire.requests == 3 && Wire.waits == 2 && Wire.latched);
+  assert(stats.int1Wakes == 1 && stats.readErrors == 3 && stats.readFailures == 1);
+  assert(!stats.readRecoveries && !stats.taps && !movement.active());
+  assert(!movement.idle().address && !movement.waitingForInterrupt());
+  assert(movement.remainingMs(now) == 30000 && movement.remainingMs(now + 30000) == 0);
+  Wire = {};
 }
 
 void timerAndBackoff() {
@@ -176,6 +234,7 @@ void invalidRecords() {
   auto rejected = [&](uint64_t time, bool timer) {
     assert(!record.restore(fresh, movement, offset, 30, time, timer));
     assert(!offset && fresh.dashboard.view == View::Dashboard);
+    assert(!fresh.diagnostics.movement.int1Wakes);
   };
   rejected(rtc, true);
   record.save(session, imu, 1000, rtc, 30000);
@@ -196,9 +255,12 @@ void invalidRecords() {
 int main() {
   eligibility();
   wakeGesture(2, false);
+  wakeGesture(2, false, 1);
+  wakeGesture(2, false, 2);
   wakeGesture(3, true);
+  exhaustedRetries();
   timerAndBackoff();
   repeatedWakes();
   invalidRecords();
-  std::puts("HUZZAH32 deep sleep and wake tests passed");
+  std::puts("ESP32 deep sleep, tap retry and wake tests passed");
 }

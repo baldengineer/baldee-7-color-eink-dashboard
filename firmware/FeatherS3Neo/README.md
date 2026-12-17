@@ -25,6 +25,10 @@ The [Arduino variant](https://github.com/espressif/arduino-esp32/blob/3.3.11/var
 
 Plug optional Modulino Thermo and Movement into STEMMA QT (`Wire`, SDA 8, SCL 9). For taps, also connect [Movement J3 INT1](https://docs.arduino.cc/resources/schematics/ABX00101-schematics.pdf) to **A1 / GPIO18**. With only a Qwiic cable, build with `-DHA_EINK_USE_INT1=0` to poll Movement instead. Polling every 40 ms prevents deep sleep while Movement is present. The blue LED on GPIO13 gives two slow flashes for an immediate command or five fast flashes for a deferred command or fault. The RGB matrix and pixel stay off.
 
+### Checking taps on battery
+
+In Home Assistant, open **eInk Dashboard FeatherS3 Neo → Diagnostic** and compare **INT1 wakes**, **Detected taps** and the three read counters across check-ins. The firmware retries failed tap-source reads after 2 ms and 5 ms. **Movement mode** shows whether interrupt wake is enabled, and **INT1 high** samples A1 during reporting. See the [tap diagnostics table](../../home-assistant/huzzah32-plan.md#tap-diagnostics) for the counter definitions and a single-tap test.
+
 ## Build and upload
 
 1. Install Espressif's **esp32** platform (tested with 3.3.11) and GxEPD2, Adafruit GFX, Adafruit BusIO, ArduinoMqttClient and ArduinoJson 7.

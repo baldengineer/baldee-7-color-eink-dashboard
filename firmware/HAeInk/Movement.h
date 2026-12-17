@@ -2,11 +2,18 @@
 
 #include "ModulinoBus.h"
 #include "Knocks.h"
+#include "PowerConfig.h"
+#if HA_EINK_ESP32
+#include "TapDiagnostics.h"
+#endif
 
 // Modulino Movement, LSM6DSOX. Use its tap engine instead of trying to
 // sample a short impact in the comparatively slow Wi-Fi loop.
 class Movement {
  public:
+#if HA_EINK_ESP32
+  void track(TapDiagnostics& counters) { stats = &counters; }
+#endif
   // A null input keeps the original two-wire sensor polling behavior.
   void useInterrupt(bool (*asserted)()) { interruptHigh = asserted; }
   bool waitingForInterrupt() const { return interruptHigh && address && !active(); }
@@ -50,12 +57,15 @@ class Movement {
     }
     const bool wokeOnTap = waitingForInterrupt() && interruptHigh();
     uint8_t source;
-    if (!readRegister(0x1c, source)) {  // TAP_SRC clears the latch
+    if (!readTapSource(source)) {
       address = 0;
       knocks.reset();
       Serial.println("Modulino Movement disconnected");
       return Gesture::None;
     }
+#if HA_EINK_ESP32
+    if (stats && (source & 0x20)) ++stats->taps;
+#endif
     if (wokeOnTap && !(source & 0x20) && interruptHigh()) {
       // A stuck high line must not keep the CPU awake indefinitely.
       interruptHigh = nullptr;
@@ -76,6 +86,29 @@ class Movement {
   uint32_t lastPoll = 0;
   uint8_t address = 0;
   bool probed = false;
+#if HA_EINK_ESP32
+  TapDiagnostics* stats = nullptr;
+#endif
+
+  // TAP_SRC is read-to-clear. Retry only a failed transfer, never a valid
+  // zero. Keep the sensor address and the current gesture until exhausted.
+  bool readTapSource(uint8_t& source) {
+    if (readRegister(0x1c, source)) return true;
+#if HA_EINK_ESP32
+    if (stats) ++stats->readErrors;
+    static constexpr uint8_t backoffMs[] = {2, 5};
+    for (uint8_t wait : backoffMs) {
+      delay(wait);
+      if (readRegister(0x1c, source)) {
+        if (stats) ++stats->readRecoveries;
+        return true;
+      }
+      if (stats) ++stats->readErrors;
+    }
+    if (stats) ++stats->readFailures;
+#endif
+    return false;
+  }
 
   bool readRegister(uint8_t reg, uint8_t& value) {
     modulinoWire.beginTransmission(address);
@@ -121,7 +154,7 @@ class Movement {
         return false;
       }
     }
-    if (!readRegister(0x1c, value)) address = 0;
+    if (!readTapSource(value)) address = 0;
     return address != 0;
   }
 };

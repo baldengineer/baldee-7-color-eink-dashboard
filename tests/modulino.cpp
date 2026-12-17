@@ -36,6 +36,9 @@ auto& Wire = testBus;
 #else
 auto& Wire1 = testBus;
 #endif
+#if defined(ARDUINO_FEATHER_ESP32) || defined(ARDUINO_FEATHERS3NEO)
+void delay(uint32_t ms) { assert(ms == 2 || ms == 5); }
+#endif
 struct { void println(const char*) {} } Serial;
 #include "../firmware/HAeInk/Movement.h"
 
@@ -338,6 +341,31 @@ void interruptGestures() {
   stuck.poll(0);
   stuck.poll(1);
   assert(!stuck.waitingForInterrupt() && stuck.remainingMs(1) == 40);
+
+#if HA_EINK_ESP32
+  // A failed transaction can leave the latch asserted through the 30 s
+  // offline interval. Reconfiguration must clear that stale tap exactly once.
+  Movement restored;
+  TapDiagnostics stats;
+  restored.track(stats);
+  restored.useInterrupt([] { return (testBus.registers[0x1c] & 0x20) != 0; });
+  restored.poll(0);
+  testBus.knock();
+  testBus.present = false;
+  assert(restored.poll(1000) == Gesture::None);
+  assert(stats.readErrors == 3 && stats.readFailures == 1 && !stats.taps);
+  testBus.present = true;
+  assert(restored.remainingMs(30999) == 1 && !restored.waitingForInterrupt());
+  assert(restored.poll(31000) == Gesture::None);
+  assert(!testBus.registers[0x1c] && restored.waitingForInterrupt());
+  assert(!stats.taps && !stats.readRecoveries && stats.readFailures == 1);
+  testBus.knock();
+  assert(restored.poll(32000) == Gesture::None && stats.taps == 1);
+  testBus.knock();
+  assert(restored.poll(32250) == Gesture::None);
+  assert(restored.poll(32500) == Gesture::None);
+  assert(restored.poll(32710) == Gesture::Double && stats.taps == 2);
+#endif
 }
 
 int main() {

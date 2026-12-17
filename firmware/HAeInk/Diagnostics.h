@@ -9,6 +9,7 @@
 #include "PowerConfig.h"
 #if HA_EINK_ESP32
 #include "HuzzahBattery.h"
+#include "TapDiagnostics.h"
 #endif
 
 // One MQTT device per board. Only the input snapshot is shared by displays.
@@ -16,7 +17,12 @@ struct Diagnostics {
   char id[18];  // eink- followed by the twelve hex digits of the Wi-Fi MAC
   char configTopic[56], stateTopic[56], availabilityTopic[56];
   static constexpr uint32_t intervalMs = power::updateSeconds * 1000UL;
+#if HA_EINK_ESP32
+  static constexpr size_t configSize = 4608, stateSize = 448;
+  TapDiagnostics movement{};
+#else
   static constexpr size_t configSize = 2944, stateSize = 256;
+#endif
 
   void identify(const uint8_t mac[6]) {
     snprintf(id, sizeof(id), "eink-%02x%02x%02x%02x%02x%02x",
@@ -54,14 +60,23 @@ struct Diagnostics {
     doc["availability_topic"] = availabilityTopic;
     doc["qos"] = 1;
 
+    enum class Kind { Sensor, Counter, Binary };
     static const struct {
       const char *key, *name, *deviceClass, *unit;
       bool diagnostic = true;
+      Kind kind = Kind::Sensor;
     } entities[] = {
       {"ambient_c", "Frame temperature", "temperature", "°C", false},
       {"humidity", "Frame humidity", "humidity", "%", false},
 #if HA_EINK_ESP32
       {"battery_v", "Battery voltage", "voltage", "V"},
+      {"int1_wakes", "INT1 wakes", nullptr, nullptr, true, Kind::Counter},
+      {"tap_read_errors", "Tap read errors", nullptr, nullptr, true, Kind::Counter},
+      {"tap_read_recoveries", "Tap read recoveries", nullptr, nullptr, true, Kind::Counter},
+      {"tap_read_failures", "Tap retries exhausted", nullptr, nullptr, true, Kind::Counter},
+      {"taps", "Detected taps", nullptr, nullptr, true, Kind::Counter},
+      {"movement_mode", "Movement mode", nullptr, nullptr},
+      {"int1_high", "INT1 high", nullptr, nullptr, true, Kind::Binary},
 #elif !defined(ARDUINO_ESP8266_ADAFRUIT_HUZZAH)
       {"mcu_c", "MCU temperature", "temperature", "°C"},
 #endif
@@ -70,18 +85,19 @@ struct Diagnostics {
       {"free_bytes", memoryName, "data_size", "B"},
       {"last_refresh", "Last display refresh", "timestamp", nullptr},
       {"refresh_ms", "Refresh duration", "duration", "ms"},
-      {"stale", "Data stale", "problem", nullptr},
-      {"fault", "Display fault", "problem", nullptr},
+      {"stale", "Data stale", "problem", nullptr, true, Kind::Binary},
+      {"fault", "Display fault", "problem", nullptr, true, Kind::Binary},
     };
     for (const auto& entity : entities) {
       JsonObject component = doc["components"][entity.key].to<JsonObject>();
-      component["platform"] = strcmp(entity.deviceClass, "problem") == 0
-                                  ? "binary_sensor" : "sensor";
+      component["platform"] = entity.kind == Kind::Binary ? "binary_sensor" : "sensor";
       component["name"] = entity.name;
-      component["device_class"] = entity.deviceClass;
+      if (entity.deviceClass) component["device_class"] = entity.deviceClass;
       if (entity.diagnostic) component["entity_category"] = "diagnostic";
       component["expire_after"] = power::expirySeconds;
-      if (entity.unit) {
+      if (entity.kind == Kind::Counter) {
+        component["state_class"] = "total_increasing";
+      } else if (entity.unit) {
         component["unit_of_measurement"] = entity.unit;
         component["state_class"] = "measurement";
       }
@@ -130,6 +146,14 @@ struct Diagnostics {
     doc["battery_v"] = nullptr;
     if (plausibleBatteryVoltage(batteryVoltage))
       doc["battery_v"] = roundf(batteryVoltage * 100) / 100;
+    doc["int1_wakes"] = movement.int1Wakes;
+    doc["tap_read_errors"] = movement.readErrors;
+    doc["tap_read_recoveries"] = movement.readRecoveries;
+    doc["tap_read_failures"] = movement.readFailures;
+    doc["taps"] = movement.taps;
+    doc["movement_mode"] = movement.mode();
+    doc["int1_high"] = nullptr;
+    if (movement.pinEnabled) doc["int1_high"] = movement.int1High ? "ON" : "OFF";
 #elif defined(ARDUINO_ESP8266_ADAFRUIT_HUZZAH)
     (void)celsius;
     (void)batteryVoltage;  // neither board has an onboard battery divider

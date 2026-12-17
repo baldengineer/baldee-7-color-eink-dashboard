@@ -34,6 +34,7 @@ SET_LOOP_TASK_STACK_SIZE(16384);  // discovery buffer plus TLS call stack
 #include "HuzzahSleep.h"
 RTC_DATA_ATTR deepSleep::Checkpoint checkpoint;
 bool allowDeepSleep = deepSleep::enabled;
+bool tapPinReady = false;
 #endif
 
 MqttClient mqtt(network);
@@ -337,7 +338,8 @@ void setup() {
 #endif
   beginBoard();
 #if HA_EINK_ESP32 && HA_EINK_USE_INT1
-  if (tapWake::begin()) {
+  tapPinReady = tapWake::begin();
+  if (tapPinReady) {
     movement.useInterrupt(tapWake::asserted);
     Serial.print("Movement INT1 enabled on A1 (GPIO ");
     Serial.print(int(tapWake::pin));
@@ -347,6 +349,7 @@ void setup() {
   }
 #endif
 #if HA_EINK_ESP32
+  movement.track(diagnostics.movement);
   if (deepWake) {
     const bool timer = cause == ESP_SLEEP_WAKEUP_TIMER;
     resumed = checkpoint.restore(session, movement, bootOffset, millis(), rtcMillis(), timer);
@@ -485,6 +488,11 @@ bool serviceDiagnostics() {
   char payload[Diagnostics::stateSize];
 #if HA_EINK_ESP32
   const float batteryVoltage = readBatteryVoltage();
+  const auto sensor = movement.idle();
+  diagnostics.movement.present = sensor.address != 0;
+  diagnostics.movement.interruptEnabled = sensor.interruptEnabled;
+  diagnostics.movement.pinEnabled = tapPinReady;
+  diagnostics.movement.int1High = tapPinReady && tapWake::asserted();
 #else
   const float batteryVoltage = NAN;
 #endif

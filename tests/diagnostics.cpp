@@ -31,7 +31,7 @@ int main() {
   assert(discovery["components"]["mcu_c"].isUnbound());
   assert(discovery["components"]["battery_v"].isUnbound());
 #elif HA_EINK_ESP32
-  constexpr size_t count = 10;
+  constexpr size_t count = 17;
 #if defined(ARDUINO_FEATHERS3NEO)
   assert(discovery["device"]["name"] == "eInk Dashboard FeatherS3 Neo");
   assert(discovery["device"]["model"] == "Unexpected Maker FeatherS3 Neo");
@@ -97,9 +97,27 @@ int main() {
       assert(entity["entity_category"] == "diagnostic");
     }
     assert(entity["expire_after"] == 3 * HA_EINK_UPDATE_SECONDS);
-    const bool binary = key == "stale" || key == "fault";
+    const bool binary = key == "stale" || key == "fault" || key == "int1_high";
     assert(entity["platform"] == (binary ? "binary_sensor" : "sensor"));
+    if (key == "stale" || key == "fault") assert(entity["device_class"] == "problem");
   }
+#if HA_EINK_ESP32
+  for (const char* key : {"int1_wakes", "tap_read_errors", "tap_read_recoveries",
+                          "tap_read_failures", "taps"}) {
+    JsonVariantConst entity = discovery["components"][key];
+    assert(entity["state_class"] == "total_increasing");
+    assert(entity["device_class"].isUnbound() && entity["unit_of_measurement"].isUnbound());
+    assert(state[key] == 0);
+  }
+  for (const char* key : {"movement_mode", "int1_high"}) {
+    JsonVariantConst entity = discovery["components"][key];
+    assert(entity["device_class"].isUnbound() && entity["state_class"].isUnbound());
+  }
+  assert(state["movement_mode"] == "missing" && state["int1_high"].isNull());
+#else
+  assert(discovery["components"]["int1_wakes"].isUnbound());
+  assert(state["movement_mode"].isUnbound() && state["int1_high"].isUnbound());
+#endif
   for (const char* key : {"last_refresh", "refresh_ms", "rssi", "stale",
                           "ambient_c", "humidity"})
     assert(state[key].isNull());
@@ -126,6 +144,15 @@ int main() {
   assert(state["uptime_s"] == 2200);
 #if HA_EINK_ESP32
   assert(fabs(state["battery_v"].as<double>() - 3.79) < 0.001);
+  d.movement.pinEnabled = true;
+  d.movement.int1High = true;
+  d.movement.present = true;
+  read();
+  assert(state["movement_mode"] == "polling" && state["int1_high"] == "ON");
+  d.movement.interruptEnabled = true;
+  d.movement.int1High = false;
+  read();
+  assert(state["movement_mode"] == "interrupt" && state["int1_high"] == "OFF");
   for (float bad : {0.0f, 2.49f, 4.51f, INFINITY, NAN}) {
     read(NAN, -58, 21, 42, bad);
     assert(!state["battery_v"].isUnbound() && state["battery_v"].isNull());
@@ -152,6 +179,21 @@ int main() {
   assert(d.due(d.publishedMs + Diagnostics::intervalMs));
   read(100.7f, -127, -39.8f, 99.9f, 4.19f);
   assert(state["uptime_s"] == 4295027);
+#if HA_EINK_ESP32
+  // Exercise the largest counter widths alongside a full timestamp and readings.
+  d.movement.int1Wakes = UINT32_MAX;
+  d.movement.readErrors = UINT32_MAX - 1;
+  d.movement.readRecoveries = UINT32_MAX - 2;
+  d.movement.readFailures = UINT32_MAX - 3;
+  d.movement.taps = UINT32_MAX - 4;
+  d.refreshed(1704067200, UINT32_MAX);
+  read(NAN, -127, -39.8f, 99.9f, 4.19f);
+  assert(state["int1_wakes"] == UINT32_MAX);
+  assert(state["tap_read_errors"] == UINT32_MAX - 1);
+  assert(state["tap_read_recoveries"] == UINT32_MAX - 2);
+  assert(state["tap_read_failures"] == UINT32_MAX - 3);
+  assert(state["taps"] == UINT32_MAX - 4);
+#endif
 
   DashboardState dashboard;
   Snapshot snapshot{};

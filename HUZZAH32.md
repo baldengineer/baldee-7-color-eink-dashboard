@@ -47,7 +47,7 @@ At each Wi-Fi check-in the Feather reports the estimated battery terminal voltag
    TLS requires a successful clock sync before connecting. Allow UDP port 123 to `162.159.200.123`. A broker configured for plain TCP uses `MQTT_TLS 0` and its plain port, typically 1883. That setting sends data and credentials in clear text and omits the CA requirement.
 3. Select **Adafruit ESP32 Feather** in the Arduino IDE or compile from the private copy's parent directory with `arduino-cli compile --fqbn esp32:esp32:featheresp32 HAeInk`. To build the Uno, use `arduino:renesas_uno:unor4wifi` and [its settings](README.md#set-up-the-dashboard).
 4. The default build uses the INT1 wire for tap wake. **For Qwiic-only Movement wiring**, compile with `-DHA_EINK_USE_INT1=0` to poll every 40 ms while idle. For example, run `arduino-cli compile --fqbn esp32:esp32:featheresp32 --build-property compiler.cpp.extra_flags=-DHA_EINK_USE_INT1=0 HAeInk`.
-5. Start with the default 60-second check-in. Set `HA_EINK_UPDATE_SECONDS` to `900` in [PowerConfig.h](firmware/HAeInk/PowerConfig.h) for deployment. See the [Home Assistant plan](home-assistant/huzzah32-plan.md) for the ten discovered entities and the checks for running both boards together.
+5. Start with the default 60-second check-in. Set `HA_EINK_UPDATE_SECONDS` to `900` in [PowerConfig.h](firmware/HAeInk/PowerConfig.h) for deployment. See the [Home Assistant plan](home-assistant/huzzah32-plan.md) for the 17 discovered entities and the checks for running both boards together.
 
 ## Sleep and persistence
 

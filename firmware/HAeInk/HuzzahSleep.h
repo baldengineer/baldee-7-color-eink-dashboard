@@ -20,7 +20,7 @@ inline bool eligible(const power::Schedule& schedule, uint32_t wait,
 // constructor would erase the graph). Validate the bytes before restoring
 // them into ordinary, already-constructed RAM objects.
 struct Checkpoint {
-  static constexpr uint32_t version = 0x48414501;  // HAE v1
+  static constexpr uint32_t version = 0x48414502;  // HAE v2, includes Movement counters
   uint64_t rtcMs;
   uint32_t marker, logicalMs, waitMs;
   Movement::Idle movement;
@@ -57,6 +57,7 @@ struct Checkpoint {
         (timerWake && elapsed < waitMs / 2) ||
         (!timerWake && (!movement.interruptEnabled || !movement.address))) return false;
     memcpy(&session, image, sizeof(session));
+    if (!timerWake) ++session.diagnostics.movement.int1Wakes;
     sensor.resume(movement);
     offset = logicalMs + uint32_t(elapsed) - bootMs;
     return true;
