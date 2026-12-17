@@ -1,6 +1,6 @@
 # BaldEE 7-Color eInk Dashboard
 
-An Arduino Uno R4 WiFi displays Home Assistant data on a 5.65-inch Waveshare seven-color e-paper module. The dashboard shows weather, room readings, and separate door and deadbolt states. Optional Modulino sensors add local temperature and humidity, a temperature graph, and knock controls for switching views and refreshing.
+An Arduino Uno R4 WiFi displays Home Assistant data on a 5.65-inch Waveshare seven-color e-paper module. The dashboard shows current outdoor conditions on the left and the garage temperature on the right. The full-width table below shows the status of all three deadbolts and the front and side door contacts. Optional Modulino sensors add local temperature and humidity, a temperature graph, and knock controls for switching views and refreshing.
 
 For the 3.3 V boards, follow the wiring and build guide for the [Unexpected Maker FeatherS3 Neo](firmware/FeatherS3Neo/README.md), [Adafruit HUZZAH ESP8266 Feather or breakout](HUZZAH8266.md), or [original Adafruit HUZZAH32](HUZZAH32.md). All use the same Home Assistant snapshot. The instructions below cover the Uno.
 
