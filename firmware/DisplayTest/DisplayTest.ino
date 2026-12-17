@@ -1,11 +1,19 @@
 // Phase 1: Waveshare 5.65" e-Paper Module (F), 600 x 448, seven colors.
-// Confirm a 5 V-compatible driver board before wiring the Uno R4 WiFi.
-// DIN -> D11, CLK -> D13. CS -> D10, DC -> D9, RST -> D8, BUSY -> D7.
 #include <GxEPD2_7C.h>
-#include <r_flash_lp.h>
 
+#if defined(ARDUINO_ESP8266_ADAFRUIT_HUZZAH)
+// Both HUZZAH boards. Use 3.3 V, DIN 13, CLK 14 and the resistors in HUZZAH8266.md.
+constexpr uint8_t kCS = 2, kDC = 15, kReset = 16, kBusy = 12;
+constexpr uint16_t kPageRows = 8;
+#elif defined(ARDUINO_UNOWIFIR4)
+// Confirm a 5 V-compatible driver board. DIN -> D11, CLK -> D13.
+#include <r_flash_lp.h>
 constexpr uint8_t kCS = 10, kDC = 9, kReset = 8, kBusy = 7;
 constexpr uint16_t kPageRows = 16;
+#else
+#error "Select Arduino UNO R4 WiFi or Adafruit Feather HUZZAH ESP8266 (core 3.1.2)"
+#endif
+
 constexpr uint32_t kWaitMs = 180000;
 static_assert(kWaitMs >= 180000 && kWaitMs % 30000 == 0, "Use 30 s steps, at least 3 min");
 constexpr uint32_t kSetupTimeoutMs = 5000;
@@ -63,7 +71,7 @@ constexpr const char* kNames[] = {
   "BLACK", "WHITE", "GREEN", "BLUE", "RED", "YELLOW", "ORANGE"
 };
 
-// All 28 pages must see exactly the same drawing commands for a frame.
+// All pages must see exactly the same drawing commands for a frame.
 void drawPattern(uint8_t frame) {
   const uint16_t paper = frame == 2 ? GxEPD_BLACK : GxEPD_WHITE;
   const uint16_t ink = frame == 2 ? GxEPD_WHITE : GxEPD_BLACK;
@@ -139,6 +147,9 @@ bool showFrame(uint8_t frame) {
   reportTiming("Power off: ", display.epd2.powerOffMs, display.epd2.powerOffOK);
   delay(300);
   display.hibernate();
+#if defined(ARDUINO_ESP8266_ADAFRUIT_HUZZAH)
+  digitalWrite(kDC, LOW);
+#endif
   delay(100);
   Serial.println("Sleep command sent.");
   return ready && pages == kHeight / kPageRows &&
@@ -155,9 +166,16 @@ void waitForPanel() {
   }
 }
 
-// Keep this sketch standalone. Clear only the dashboard's completion block
-// (see HAeInk/RefreshHistory.h). No clock is available to date these frames.
+// Keep this sketch standalone. No network clock is available to date these frames.
 bool invalidateDashboardHistory() {
+#if defined(ARDUINO_ESP8266_ADAFRUIT_HUZZAH)
+  // Invalidate just the two RTC words reserved by HAeInk/Huzzah8266History.h.
+  uint32_t empty[2] = {}, verify[2];
+  return ESP.rtcUserMemoryWrite(126, empty, sizeof(empty)) &&
+         ESP.rtcUserMemoryRead(126, verify, sizeof(verify)) &&
+         !verify[0] && !verify[1];
+#else
+  // Clear only the Uno completion block (see HAeInk/RefreshHistory.h).
   constexpr uint32_t address = 0x40101c00;
   static_assert(FLASH_BASE_ADDRESS + FLASH_TOTAL_SIZE == address + 1024 &&
                 FLASH_BLOCK_SIZE == 1024, "Expected Uno R4 data flash geometry");
@@ -171,11 +189,20 @@ bool invalidateDashboardHistory() {
       R_FLASH_LP_BlankCheck(&control, address, 1024, &result) == FSP_SUCCESS &&
       result == FLASH_RESULT_BLANK;
   return R_FLASH_LP_Close(&control) == FSP_SUCCESS && cleared;
+#endif
 }
 
 void setup() {
   Serial.begin(115200);
+#if defined(ARDUINO_ESP8266_ADAFRUIT_HUZZAH)
+  Serial.println("Adafruit HUZZAH ESP8266 / 5.65 F display test");
+  for (auto pin : {kCS, kReset}) {
+    digitalWrite(pin, HIGH);
+    pinMode(pin, OUTPUT);
+  }
+#else
   Serial.println("Uno R4 WiFi / 5.65 F display test");
+#endif
   waitForPanel();
   if (!invalidateDashboardHistory()) {
     Serial.println("STOP: unable to clear dashboard refresh history.");

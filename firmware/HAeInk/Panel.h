@@ -3,7 +3,11 @@
 #include <GxEPD2_7C.h>
 #include "Dashboard.h"
 
+#if defined(ARDUINO_ESP8266_ADAFRUIT_HUZZAH)
+constexpr uint16_t kPageRows = 8;  // 2,400 bytes, leave room for BearSSL
+#else
 constexpr uint16_t kPageRows = 16;
+#endif
 constexpr uint32_t kSetupTimeoutMs = 5000;
 constexpr uint32_t kRefreshTimeoutMs = 45000;
 
@@ -86,6 +90,9 @@ bool showFrame(const Snapshot& sample, Screen mode, View view, const FrameClimat
   reportTiming("Power off: ", display.epd2.powerOffMs, display.epd2.powerOffOK);
   delay(300);
   display.hibernate();
+#if defined(ARDUINO_ESP8266_ADAFRUIT_HUZZAH)
+  digitalWrite(kDC, LOW);  // don't source current into GPIO15's boot pulldown
+#endif
   delay(100);
   Serial.println("Sleep command sent.");
   return ready && pages == kHeight / kPageRows &&

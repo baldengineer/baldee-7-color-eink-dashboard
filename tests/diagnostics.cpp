@@ -1,5 +1,5 @@
 // Host test. Compile as C++17 with ArduinoJson 7's src directory on the include path.
-// Test with and without ARDUINO_FEATHER_ESP32 at HA_EINK_UPDATE_SECONDS=60 and 900.
+// Run for all three board definitions at HA_EINK_UPDATE_SECONDS=60 and 900.
 #include <cassert>
 #include <cstdio>
 #include <string>
@@ -23,8 +23,15 @@ int main() {
   assert(discovery["state_topic"] == d.stateTopic);
   assert(discovery["availability_topic"] == d.availabilityTopic);
   assert(discovery["qos"] == 1);
+#if defined(ARDUINO_ESP8266_ADAFRUIT_HUZZAH)
+  constexpr size_t count = 9;
+  assert(discovery["device"]["name"] == "eInk Dashboard HUZZAH ESP8266");
+  assert(discovery["device"]["model"] == "Adafruit HUZZAH ESP8266");
+  assert(discovery["components"]["free_bytes"]["name"] == "Free heap");
+  assert(discovery["components"]["mcu_c"].isUnbound());
+  assert(discovery["components"]["battery_v"].isUnbound());
+#elif defined(ARDUINO_FEATHER_ESP32)
   constexpr size_t count = 10;
-#if defined(ARDUINO_FEATHER_ESP32)
   assert(discovery["device"]["name"] == "eInk Dashboard HUZZAH32");
   assert(discovery["device"]["model"] == "Adafruit HUZZAH32 ESP32 Feather");
   assert(discovery["components"]["free_bytes"]["name"] == "Free heap");
@@ -34,6 +41,7 @@ int main() {
   assert(battery["device_class"] == "voltage" && battery["unit_of_measurement"] == "V");
   assert(battery["state_class"] == "measurement");
 #else
+  constexpr size_t count = 10;
   assert(discovery["device"]["name"] == "eInk Dashboard");
   assert(discovery["device"]["model"] == "Arduino UNO R4 WiFi");
   assert(discovery["components"]["free_bytes"]["name"] == "Free memory");
@@ -58,6 +66,8 @@ int main() {
 #if defined(ARDUINO_FEATHER_ESP32)
     assert(state["mcu_c"].isUnbound());
     if (!isfinite(batteryV)) assert(state["battery_v"].isNull());
+#elif defined(ARDUINO_ESP8266_ADAFRUIT_HUZZAH)
+    assert(state["mcu_c"].isUnbound() && state["battery_v"].isUnbound());
 #else
     assert(state["battery_v"].isUnbound());
     if (!isfinite(temperature)) assert(state["mcu_c"].isNull());
@@ -115,7 +125,7 @@ int main() {
     read(NAN, -58, 21, 42, bad);
     assert(!state["battery_v"].isUnbound() && state["battery_v"].isNull());
   }
-#else
+#elif !defined(ARDUINO_ESP8266_ADAFRUIT_HUZZAH)
   assert(fabs(state["mcu_c"].as<double>() - 29.3) < 0.001);
 #endif
   read(29, -58, NAN, 0);

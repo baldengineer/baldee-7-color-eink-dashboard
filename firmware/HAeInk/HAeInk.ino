@@ -6,10 +6,13 @@
 #include "Huzzah32.h"
 #include "HuzzahBattery.h"
 SET_LOOP_TASK_STACK_SIZE(16384);  // discovery buffer plus TLS call stack
+#elif defined(ARDUINO_ESP8266_ADAFRUIT_HUZZAH)
+#include <memory>
+#include "Huzzah8266.h"
 #elif defined(ARDUINO_UNOWIFIR4)
 #include "UnoR4.h"
 #else
-#error "Select Arduino UNO R4 WiFi or Adafruit ESP32 Feather (original HUZZAH32)"
+#error "Select UNO R4 WiFi, Adafruit ESP32 Feather or Adafruit Feather HUZZAH ESP8266 (core 3.1.2)"
 #endif
 #include <WiFiUdp.h>
 #include <ArduinoMqttClient.h>
@@ -45,6 +48,14 @@ uint32_t sessionMs() { return bootOffset + millis(); }
 void reportMemory() {
   Serial.print(kMemoryLabel);
   Serial.println(freeMemory());
+#if defined(ARDUINO_ESP8266_ADAFRUIT_HUZZAH)
+#ifdef UMM_INFO
+  Serial.print(F("Largest free block bytes="));
+  Serial.println(ESP.getMaxFreeBlockSize());
+#endif
+  Serial.print(F("Minimum free stack bytes="));
+  Serial.println(ESP.getFreeContStack());
+#endif
 }
 
 // WiFi.getTime() can block for ten seconds on older USB bridge firmware.
@@ -107,7 +118,7 @@ void syncClock(uint32_t maxAgeMs) {
     Serial.println("Clock synchronized via NTP");
     if (session.savedSleep) {
       if (result < session.savedSleep || session.queryMs > 5000) {
-        Serial.println("Future sleep bound or slow sync. Keeping boot waits.");
+        Serial.println(F("Future sleep bound or slow sync. Keeping boot waits."));
       } else {
         const uint32_t age = history::safeAge(session.savedSleep, result);
         dashboardState.recover(session.syncedAt, age);
@@ -117,7 +128,7 @@ void syncClock(uint32_t maxAgeMs) {
       session.savedSleep = 0;
     }
   } else {
-    Serial.println("Clock sync failed. Will retry while online.");
+    Serial.println(F("Clock sync failed. Will retry while online."));
   }
 }
 
@@ -134,7 +145,7 @@ void receiveSnapshot(int size) {
 
   static uint8_t payload[kMaxPayload];
   if (!rightTopic || size <= 0 || size > int(sizeof(payload))) {
-    Serial.println("REJECT unexpected topic or payload size");
+    Serial.println(F("REJECT unexpected topic or payload size"));
     uint8_t discard[64];
     while (mqtt.available()) {
       if (mqtt.read(discard, sizeof(discard)) <= 0) {
@@ -154,7 +165,7 @@ void receiveSnapshot(int size) {
   // newest valid snapshot. No display or network clock I/O in this callback.
   Snapshot next{};
   if (!decodeSnapshot(payload, size, next)) {
-    Serial.println("REJECT malformed JSON or invalid v1 fields");
+    Serial.println(F("REJECT malformed JSON or invalid v1 fields"));
     return;
   }
   const uint32_t now = currentTime();
@@ -169,7 +180,7 @@ void receiveSnapshot(int size) {
   switch (result) {
     case Verdict::Unverified:
       waitingForClock = true;
-      Serial.println(" UNVERIFIED, will request retained replay");
+      Serial.println(F(" UNVERIFIED, will request retained replay"));
       return;
     case Verdict::Future: Serial.println(" REJECT future timestamp"); return;
     case Verdict::Older: Serial.println(" REJECT out of order"); return;
@@ -212,10 +223,36 @@ bool publish(const char* topic, const char* payload, size_t size, bool retain) {
   return mqtt.endMessage() == 1;
 }
 
-bool discoverDevice() {
+bool openMqtt() {
+  if (mqtt.connect(MQTT_HOST, MQTT_PORT)) return true;
+  Serial.print(F("MQTT connect error="));
+  Serial.println(mqtt.connectError());
+#if defined(ARDUINO_ESP8266_ADAFRUIT_HUZZAH)
+#if MQTT_TLS
+  const int error = network.getLastSSLError();
+  if (error) {
+    Serial.print(F("BearSSL error="));
+    Serial.println(error);
+  }
+#endif
+  reportMemory();
+#endif
+  return false;
+}
+
+bool connectAndDiscover() {
+#if defined(ARDUINO_ESP8266_ADAFRUIT_HUZZAH)
+  // Keep the config off the 4 KiB stack. Release the JsonDocument before
+  // BearSSL allocates its record buffers, then free the text before subscribing.
+  struct Message { char text[Diagnostics::configSize]; };
+  std::unique_ptr<Message> message(new (std::nothrow) Message);
+  if (!message) return false;
+  auto& config = message->text;
+#else
   char config[Diagnostics::configSize];
+#endif
   const size_t size = diagnostics.discovery(config);
-  return publish(diagnostics.configTopic, config, size, true);
+  return size && openMqtt() && publish(diagnostics.configTopic, config, size, true);
 }
 
 bool connectBroker() {
@@ -229,6 +266,13 @@ bool connectBroker() {
     Serial.println("Waiting for NTP before MQTT TLS");
     return false;
   }
+#elif defined(ARDUINO_ESP8266_ADAFRUIT_HUZZAH) && MQTT_TLS
+  const uint32_t utc = currentTime();
+  if (!utc) {
+    Serial.println(F("Waiting for NTP before MQTT TLS"));
+    return false;
+  }
+  network.setX509Time(utc);
 #endif
   byte mac[6] = {};
   WiFi.macAddress(mac);
@@ -244,36 +288,31 @@ bool connectBroker() {
   mqtt.beginWill(diagnostics.availabilityTopic, 7, true, 1);
   mqtt.print("offline");
   mqtt.endWill();
-  if (!mqtt.connect(MQTT_HOST, MQTT_PORT)) {
-    Serial.print("MQTT connect error=");
-    Serial.println(mqtt.connectError());
-    return false;
-  }
   // Retained discovery survives intentional disconnects. Send it before
   // subscribing, so the decoder never shares the larger config buffer.
   if (session.discoveryPending || sessionMs() - session.discoveredAt >= kDayMs) {
-    if (!discoverDevice()) {
-      Serial.println("MQTT discovery failed");
+    if (!connectAndDiscover()) {
+      Serial.println(F("MQTT discovery failed"));
       return false;
     }
     session.discoveryPending = false;
     session.discoveredAt = sessionMs();
-  }
+  } else if (!openMqtt()) return false;
   waitingForClock = false;
   if (!subscribeSnapshot() ||
       !publish(diagnostics.availabilityTopic, "online", 6, true)) {
-    Serial.println("MQTT subscription or availability failed");
+    Serial.println(F("MQTT subscription or availability failed"));
     return false;
   }
   diagnostics.pending = true;
-  Serial.println("MQTT connected. Send r to request retained replay.");
+  Serial.println(F("MQTT connected. Send r to request retained replay."));
   return true;
 }
 
 void storageFault() {
   diagnostics.fault = true;
   diagnostics.pending = true;
-  Serial.println("FAULT display stopped. Unable to verify refresh history.");
+  Serial.println(F("FAULT display stopped. Unable to verify refresh history."));
 }
 
 void setup() {
@@ -320,10 +359,10 @@ void setup() {
   if (!resumed) {
     session.savedSleep = bound;
     switch (status) {
-      case history::Status::Valid: Serial.println("Saved panel time. Awaiting NTP."); break;
-      case history::Status::Empty: Serial.println("No panel history. Using boot waits."); break;
-      case history::Status::Invalid: Serial.println("Invalid panel history. Using boot waits."); break;
-      case history::Status::Incomplete: Serial.println("Undated or interrupted frame. Using boot waits."); break;
+      case history::Status::Valid: Serial.println(F("Saved panel time. Awaiting NTP.")); break;
+      case history::Status::Empty: Serial.println(F("No panel history. Using boot waits.")); break;
+      case history::Status::Invalid: Serial.println(F("Invalid panel history. Using boot waits.")); break;
+      case history::Status::Incomplete: Serial.println(F("Undated or interrupted frame. Using boot waits.")); break;
       case history::Status::Error: storageFault(); break;
     }
   }
@@ -390,7 +429,7 @@ void servicePanel(bool canStart) {
   if (!drawing) return;
   serviceThermo(true);
 
-  // All 28 pages use the same local readings and Home Assistant sample.
+  // All pages use the same local readings and Home Assistant sample.
   dashboardState.tick(sessionMs());
   const Screen mode = dashboardState.mode;
   Serial.println(dashboardState.view == View::Entries ? "View entries" : "View dashboard");
@@ -406,7 +445,7 @@ void servicePanel(bool canStart) {
   if (!showFrame(dashboardState.sample, mode, dashboardState.view, climate)) {
     diagnostics.fault = true;
     diagnostics.pending = true;
-    Serial.println("FAULT display stopped. Check BUSY, wiring and supply before reset.");
+    Serial.println(F("FAULT display stopped. Check BUSY, wiring and supply before reset."));
     return;
   }
   const uint32_t slept = sessionMs();
@@ -414,8 +453,8 @@ void servicePanel(bool canStart) {
   const uint32_t completed = currentTime();
   diagnostics.refreshed(completed, display.epd2.refreshMs);
   const uint32_t bound = history::sleepBound(session.epoch, slept - session.syncedAt, session.queryMs);
-  if (!bound) Serial.println("No reliable sleep time. Next boot uses full waits.");
-  else if (!refreshHistory.complete(bound)) Serial.println("Sleep time write failed. Check data flash.");
+  if (!bound) Serial.println(F("No reliable sleep time. Next boot uses full waits."));
+  else if (!refreshHistory.complete(bound)) Serial.println(F("Sleep time write failed. Check storage."));
   else Serial.println("Panel sleep time saved.");
   Serial.print("Frame complete ms=");
   Serial.println(sessionMs() - now);
@@ -439,7 +478,7 @@ bool serviceDiagnostics() {
   // endMessage() polls for PUBACK and can dispatch a newer snapshot.
   // Keep telemetry outside that callback and never retain live readings.
   if (!publish(diagnostics.stateTopic, payload, size, false)) {
-    Serial.println("MQTT diagnostics failed, reconnecting");
+    Serial.println(F("MQTT diagnostics failed, reconnecting"));
     return false;
   }
   diagnostics.pending = false;

@@ -2,7 +2,7 @@
 
 Select **Adafruit ESP32 Feather** for the [original HUZZAH32, product 3405](https://www.adafruit.com/product/3405). Its board ID is `esp32:esp32:featheresp32`. The ESP32-S2, S3 and Feather V2 have different board definitions.
 
-[HAeInk.ino](firmware/HAeInk/HAeInk.ino) builds for either this Feather or the Arduino UNO R4 WiFi. The two targets share snapshot validation, display layout, refresh limits, sensors and network scheduling. [Huzzah32.h](firmware/HAeInk/Huzzah32.h) and [UnoR4.h](firmware/HAeInk/UnoR4.h) select the board hardware. The standalone display and MQTT test sketches remain Uno-specific.
+[HAeInk.ino](firmware/HAeInk/HAeInk.ino) builds for this Feather, the [HUZZAH ESP8266](HUZZAH8266.md) and the Arduino UNO R4 WiFi. The targets share snapshot validation, display layout, refresh limits, sensors and network scheduling. [Huzzah32.h](firmware/HAeInk/Huzzah32.h) selects this Feather's hardware. The standalone test sketches do not support the HUZZAH32.
 
 ## Wire with power disconnected
 

@@ -19,7 +19,11 @@
 #define HA_EINK_DEEP_SLEEP 1
 #endif
 #ifndef HA_EINK_SLEEP_CPU
+#if defined(ARDUINO_ESP8266_ADAFRUIT_HUZZAH)
+#define HA_EINK_SLEEP_CPU 0  // modem sleep only, keep polling Movement
+#else
 #define HA_EINK_SLEEP_CPU (!HA_EINK_ALWAYS_AWAKE)
+#endif
 #endif
 #ifndef HA_EINK_WINDOWED_WIFI
 #define HA_EINK_WINDOWED_WIFI (!HA_EINK_ALWAYS_AWAKE)

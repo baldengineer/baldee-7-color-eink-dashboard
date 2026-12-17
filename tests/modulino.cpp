@@ -31,7 +31,7 @@ struct {
   }
   void knock() { registers[0x1c] = 0x20; }
 } testBus;
-#if defined(ARDUINO_FEATHER_ESP32)
+#if defined(ARDUINO_FEATHER_ESP32) || defined(ARDUINO_ESP8266_ADAFRUIT_HUZZAH)
 auto& Wire = testBus;
 #else
 auto& Wire1 = testBus;

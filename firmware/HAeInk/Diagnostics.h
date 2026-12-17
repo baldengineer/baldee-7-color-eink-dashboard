@@ -31,6 +31,10 @@ struct Diagnostics {
     static constexpr char deviceName[] = "eInk Dashboard HUZZAH32";
     static constexpr char model[] = "Adafruit HUZZAH32 ESP32 Feather";
     static constexpr char memoryName[] = "Free heap";
+#elif defined(ARDUINO_ESP8266_ADAFRUIT_HUZZAH)
+    static constexpr char deviceName[] = "eInk Dashboard HUZZAH ESP8266";
+    static constexpr char model[] = "Adafruit HUZZAH ESP8266";
+    static constexpr char memoryName[] = "Free heap";
 #else
     static constexpr char deviceName[] = "eInk Dashboard";
     static constexpr char model[] = "Arduino UNO R4 WiFi";
@@ -54,7 +58,7 @@ struct Diagnostics {
       {"humidity", "Frame humidity", "humidity", "%", false},
 #if defined(ARDUINO_FEATHER_ESP32)
       {"battery_v", "Battery voltage", "voltage", "V"},
-#else
+#elif !defined(ARDUINO_ESP8266_ADAFRUIT_HUZZAH)
       {"mcu_c", "MCU temperature", "temperature", "°C"},
 #endif
       {"rssi", "Wi-Fi signal", "signal_strength", "dBm"},
@@ -122,6 +126,9 @@ struct Diagnostics {
     doc["battery_v"] = nullptr;
     if (plausibleBatteryVoltage(batteryVoltage))
       doc["battery_v"] = roundf(batteryVoltage * 100) / 100;
+#elif defined(ARDUINO_ESP8266_ADAFRUIT_HUZZAH)
+    (void)celsius;
+    (void)batteryVoltage;  // neither board has an onboard battery divider
 #else
     (void)batteryVoltage;
     doc["mcu_c"] = nullptr;

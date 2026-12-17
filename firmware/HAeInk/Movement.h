@@ -80,7 +80,7 @@ class Movement {
   bool readRegister(uint8_t reg, uint8_t& value) {
     modulinoWire.beginTransmission(address);
     modulinoWire.write(reg);
-    if (modulinoWire.endTransmission(false) != 0 || modulinoWire.requestFrom(address, 1) != 1)
+    if (modulinoWire.endTransmission(false) != 0 || modulinoWire.requestFrom(address, uint8_t(1)) != 1)
       return false;
     const int data = modulinoWire.read();
     if (data < 0) return false;
