@@ -57,6 +57,8 @@ Both ESP32 Feathers report the following seven entities through the existing MQT
 | Movement mode | `movement_mode` | `interrupt`, `polling` or `missing` at check-in. |
 | INT1 high | `int1_high` | Pin level at check-in. A brief pulse can pass between reports. Unknown if the pin is disabled. |
 
+After a timer or INT1 wake from deep sleep, the firmware initializes I²C and waits 5 ms before the first sensor read. This pause leaves the read counters unchanged.
+
 After a failed transfer the firmware waits 2 ms before retrying, then 5 ms before a final try. A successful read clears the latch, so even a valid zero ends the retry sequence. The counters include the initial latch clear when configuring Movement. An unsuccessful address probe or configuration write can leave the mode at `missing` without a tap read error.
 
 For a battery test, wait until the frame is idle, then tap once. A rise in both **INT1 wakes** and **Detected taps** shows a deep wake and a tap read during the interval. A rise in **Tap read recoveries** shows that retries helped. A single tap leaves the LED and screen unchanged.

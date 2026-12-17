@@ -351,6 +351,8 @@ void setup() {
 #if HA_EINK_ESP32
   movement.track(diagnostics.movement);
   if (deepWake) {
+    // Let I2C settle once after Wire.begin(), whichever sensor reads first.
+    delay(5);
     const bool timer = cause == ESP_SLEEP_WAKEUP_TIMER;
     resumed = checkpoint.restore(session, movement, bootOffset, millis(), rtcMillis(), timer);
     if (resumed) Serial.println(timer ? "Deep wake: timer" : "Deep wake: INT1");
