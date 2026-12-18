@@ -52,5 +52,5 @@ The dashboard reserves the last eight bytes of [RTC user memory](https://arduino
 
 - At 115200 baud, look for NTP sync, a subscription, a `FRESH` snapshot, `Pages sent: 56`, successful refresh and power-off timings, then hibernation. The dashboard renders eight rows at a time in a 2,400-byte buffer. Check that repeated snapshots leave the panel asleep. Verify the 3.3 V rail during Wi-Fi join and refresh.
 - Try the [tap controls](README.md#tap-controls). The red LED on GPIO0 uses an active-low open-drain output. Two slow flashes mean ready and five fast flashes mean deferred or faulted. The blue LED on GPIO2 can flicker with CS activity.
-- With MQTT discovery enabled, look for **eInk Dashboard HUZZAH ESP8266** with nine entities per board. Each Wi-Fi MAC has its own device ID. Frame temperature and humidity stay unknown without Thermo. MCU temperature and battery voltage are unavailable.
+- With MQTT discovery enabled, look for **eInk Dashboard HUZZAH ESP8266** with ten entities per board, including **Updates paused**. Each Wi-Fi MAC has its own device ID. Frame temperature and humidity stay unknown without Thermo. MCU temperature and battery voltage are unavailable.
 - Check several reconnects with the actual broker and CA, watch free heap during TLS, and verify that an untrusted CA fails. Hardware operation and battery life still need bench testing.

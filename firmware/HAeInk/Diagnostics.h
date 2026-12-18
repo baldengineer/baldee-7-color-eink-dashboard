@@ -18,10 +18,10 @@ struct Diagnostics {
   char configTopic[56], stateTopic[56], availabilityTopic[56];
   static constexpr uint32_t intervalMs = power::updateSeconds * 1000UL;
 #if HA_EINK_ESP32
-  static constexpr size_t configSize = 4608, stateSize = 448;
+  static constexpr size_t configSize = 4864, stateSize = 448;
   TapDiagnostics movement{};
 #else
-  static constexpr size_t configSize = 2944, stateSize = 256;
+  static constexpr size_t configSize = 3200, stateSize = 256;
 #endif
 
   void identify(const uint8_t mac[6]) {
@@ -32,7 +32,7 @@ struct Diagnostics {
     snprintf(availabilityTopic, sizeof(availabilityTopic), "eink/home/v1/%s/availability", id);
   }
 
-  size_t discovery(char (&out)[configSize]) const {
+  size_t discovery(char (&out)[configSize], bool paused = false) const {
 #if defined(ARDUINO_FEATHERS3NEO)
     static constexpr char deviceName[] = "eInk Dashboard FeatherS3 Neo";
     static constexpr char model[] = "Unexpected Maker FeatherS3 Neo";
@@ -87,6 +87,7 @@ struct Diagnostics {
       {"refresh_ms", "Refresh duration", "duration", "ms"},
       {"stale", "Data stale", "problem", nullptr, true, Kind::Binary},
       {"fault", "Display fault", "problem", nullptr, true, Kind::Binary},
+      {"updates_paused", "Updates paused", nullptr, nullptr, true, Kind::Binary},
     };
     for (const auto& entity : entities) {
       JsonObject component = doc["components"][entity.key].to<JsonObject>();
@@ -94,7 +95,7 @@ struct Diagnostics {
       component["name"] = entity.name;
       if (entity.deviceClass) component["device_class"] = entity.deviceClass;
       if (entity.diagnostic) component["entity_category"] = "diagnostic";
-      component["expire_after"] = power::expirySeconds;
+      component["expire_after"] = paused ? 3 * power::pausedSeconds : power::expirySeconds;
       if (entity.kind == Kind::Counter) {
         component["state_class"] = "total_increasing";
       } else if (entity.unit) {
@@ -115,17 +116,18 @@ struct Diagnostics {
   uint32_t publishedMs = 0;
 
   // Accumulate deltas even while disconnected so uptime survives millis() wrap.
-  void tick(uint32_t now, Screen mode) {
+  void tick(uint32_t now, Screen mode, bool paused = false) {
     uptimeMs += uint32_t(now - previousMs);
     previousMs = now;
-    if (mode != previousMode) {
+    if (mode != previousMode || paused != previousPaused) {
       previousMode = mode;
+      previousPaused = paused;
       pending = true;
     }
   }
 
   bool due(uint32_t now) const {
-    return pending || now - publishedMs >= intervalMs;
+    return pending || now - publishedMs >= (previousPaused ? power::pausedSeconds * 1000UL : intervalMs);
   }
 
   void refreshed(uint32_t epoch, uint32_t durationMs) {
@@ -180,11 +182,13 @@ struct Diagnostics {
     if (previousMode != Screen::Waiting || uptimeMs >= kStaleSeconds * 1000UL)
       doc["stale"] = previousMode == Screen::Fresh ? "OFF" : "ON";
     doc["fault"] = fault ? "ON" : "OFF";
+    doc["updates_paused"] = previousPaused ? "ON" : "OFF";
     return encode(doc, out);
   }
 
  private:
   Screen previousMode = Screen::Waiting;
+  bool previousPaused = false;
   uint64_t uptimeMs = 0;
   uint32_t previousMs = 0, refreshEpoch = 0, refreshDurationMs = 0;
 

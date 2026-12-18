@@ -52,6 +52,9 @@ constexpr bool continuousScan = HA_EINK_CONTINUOUS_SCAN;
 constexpr uint32_t updateSeconds = HA_EINK_UPDATE_SECONDS;
 constexpr uint32_t expirySeconds = 3 * updateSeconds;
 constexpr uint32_t publishSeconds = 900;  // existing HA automation
+// Poll for a resume on the quarter-hour. Boards already using that cadence
+// at home check every half-hour while holding the panel.
+constexpr uint32_t pausedSeconds = updateSeconds < publishSeconds ? publishSeconds : 2 * publishSeconds;
 constexpr uint32_t offsetSeconds = 8;     // forecast lookup and MQTT delivery
 constexpr uint32_t clockRetryMs = 60000;
 constexpr uint32_t joinMs = 12000, receiveMs = 4000, disconnectMs = 200;

@@ -26,15 +26,18 @@ class DashboardState {
   }
 
   bool batteryLow() const { return low; }
+  bool paused() const { return sample.paused; }
   void restoreBatteryFrame() { low = batteryShown = true; }
 
   // Return true only when this gesture merits a "queued" matrix pulse.
   bool toggleView(uint32_t nowMs) {
+    if (paused()) return false;
     view = view == View::Dashboard ? View::Entries : View::Dashboard;
     return view != shown && remainingMs(nowMs) > 0;
   }
 
   bool requestRefresh(uint32_t nowMs) {
+    if (paused()) return false;
     redrawRequested = true;
     return remainingMs(nowMs) > 0;
   }
@@ -55,7 +58,18 @@ class DashboardState {
     if (epoch < kEarliestEpoch) return Verdict::Unverified;
     if (next.ts > epoch && next.ts - epoch > 60) return Verdict::Future;
     if (next.ts < sample.ts) return Verdict::Older;
-    if (next.ts == sample.ts) return Verdict::Duplicate;
+    // A zone change and a scheduled publish can share the same second.
+    if (next.ts == sample.ts && next.paused == paused()) return Verdict::Duplicate;
+
+    // The retained hold is valid until a fresh full snapshot replaces it.
+    // Cancel queued gestures so resuming always honors the automatic guard.
+    if (next.paused) {
+      sample = next;
+      mode = Screen::Fresh;
+      view = shown;
+      automaticPending = redrawRequested = false;
+      return Verdict::Fresh;
+    }
 
     const uint32_t age = next.ts < epoch ? epoch - next.ts : 0;
     if (age >= kStaleSeconds) {
@@ -78,7 +92,7 @@ class DashboardState {
 
   void tick(uint32_t nowMs) {
     // Keep aging the sample even if Wi-Fi, NTP or MQTT goes away.
-    if (mode == Screen::Fresh && nowMs - receivedMs >= validForMs) {
+    if (!paused() && mode == Screen::Fresh && nowMs - receivedMs >= validForMs) {
       mode = Screen::Stale;
       automaticPending = true;
     }
@@ -112,7 +126,7 @@ class DashboardState {
 
  public:
   bool due(uint32_t nowMs) const {
-    return (!low && nowMs - sleptMs >= kDayMs) ||
+    return (!low && !paused() && nowMs - sleptMs >= kDayMs) ||
            (pending() && remainingMs(nowMs) == 0);
   }
 
@@ -120,12 +134,12 @@ class DashboardState {
   // wake source if the Movement module is absent and the radio is off.
   uint32_t nextEventMs(uint32_t nowMs) const {
     if (due(nowMs)) return 0;
-    uint32_t wait = low ? UINT32_MAX : kDayMs - (nowMs - sleptMs);
+    uint32_t wait = low || paused() ? UINT32_MAX : kDayMs - (nowMs - sleptMs);
     if (pending()) {
       const uint32_t guard = remainingMs(nowMs);
       if (guard < wait) wait = guard;
     }
-    if (mode == Screen::Fresh) {
+    if (!paused() && mode == Screen::Fresh) {
       const uint32_t age = nowMs - receivedMs;
       if (age >= validForMs) return 0;
       if (validForMs - age < wait) wait = validForMs - age;
@@ -147,7 +161,8 @@ class DashboardState {
   bool pending() const {
     // A held icon suppresses every panel request, including fresh/stale
     // snapshots. Leaving it needs a frame even when the data is unchanged.
-    return low ? !batteryShown : batteryShown || automaticPending || manualPending();
+    if (low) return !batteryShown;
+    return !paused() && (batteryShown || automaticPending || manualPending());
   }
 
   bool low = false, batteryShown = false;

@@ -23,6 +23,7 @@ uint8_t payload[1024];
 size_t pendingBytes = 0;
 uint32_t lastTimestamp = 0;
 uint32_t receivedMs = 0, validForMs = 0;
+bool paused = false;
 bool waitingForClock = false;
 
 // WiFi.getTime() can block for ten seconds on older USB bridge firmware.
@@ -156,13 +157,15 @@ bool validLock(JsonVariantConst state) {
 }
 
 bool validSnapshot(JsonVariantConst data) {
+  if (!data["v"].is<int>() || data["v"] != 1 ||
+      !data["ts"].is<uint32_t>() || data["ts"].as<uint32_t>() < kEarliestEpoch) return false;
+  const auto hold = data["paused"];
+  if (!hold.isUnbound()) return data.size() == 3 && hold.is<bool>() && hold.as<bool>();
   const auto weather = data["weather"];
   const auto rooms = data["rooms"];
   const auto doors = data["doors"];
   const auto locks = data["locks"];
-  return data["v"].is<int>() && data["v"] == 1 &&
-         data["ts"].is<uint32_t>() && data["ts"].as<uint32_t>() >= kEarliestEpoch &&
-         validText(data["date"], 40) && validText(data["time"], 16) &&
+  return validText(data["date"], 40) && validText(data["time"], 16) &&
          (missing(weather["condition"]) || validText(weather["condition"], 32)) &&
          validNumber(weather["temp_f"], -160, 160) &&
          validPair(weather["today"], false) && validPair(weather["tomorrow"], false) &&
@@ -174,21 +177,33 @@ bool validSnapshot(JsonVariantConst data) {
          validLock(locks["front"]) && validLock(locks["side"]) && validLock(locks["back"]);
 }
 
+// This sketch is staged alone. Match Decode.h's rejection of trailing data.
+struct SnapshotReader {
+  const uint8_t* cursor;
+  const uint8_t* end;
+  int read() { return cursor < end ? *cursor++ : -1; }
+  bool finished() {
+    while (cursor < end) {
+      const int c = read();
+      if (c != ' ' && c != '\t' && c != '\n' && c != '\r') return false;
+    }
+    return true;
+  }
+};
+
 void checkSnapshot(size_t length) {
   JsonDocument data;
-  if (deserializeJson(data, payload, length, DeserializationOption::NestingLimit(5)) ||
-      !validSnapshot(data.as<JsonVariantConst>())) {
+  SnapshotReader reader{payload, payload + length};
+  if (deserializeJson(data, reader, DeserializationOption::NestingLimit(5)) ||
+      !reader.finished() || !validSnapshot(data.as<JsonVariantConst>())) {
     Serial.println("REJECT malformed JSON or invalid v1 fields");
     return;
   }
   const uint32_t ts = data["ts"];
+  const bool hold = data["paused"] | false;
   const uint32_t now = networkTime();
   Serial.print("Snapshot ts=");
   Serial.print(ts);
-  if (ts < lastTimestamp) {
-    Serial.println(" REJECT out of order");
-    return;
-  }
   if (now < kEarliestEpoch) {
     // The Uno can receive retained data before its network clock has synced.
     // Report diagnostic values without promoting them to a fresh sample.
@@ -196,30 +211,43 @@ void checkSnapshot(size_t length) {
     waitingForClock = true;
   } else {
     waitingForClock = false;
-    if (ts > now + 60) {
+    if (ts > now && ts - now > 60) {
       Serial.println(" REJECT future timestamp");
+      return;
+    }
+    if (ts < lastTimestamp) {
+      Serial.println(" REJECT out of order");
       return;
     }
     const uint32_t age = ts < now ? now - ts : 0;
     Serial.print(" age_s=");
     Serial.print(age);
-    if (age >= kStaleSeconds) {
+    // A scheduled publication and a zone transition can share a second.
+    if (ts == lastTimestamp && hold == paused) {
+      Serial.println(" DUPLICATE replay, freshness unchanged");
+    } else if (hold) {
+      lastTimestamp = ts;
+      paused = true;
+      validForMs = 0;
+      Serial.println(" PAUSED until a fresh snapshot arrives");
+    } else if (age >= kStaleSeconds) {
+      if (!lastTimestamp) lastTimestamp = ts;
       Serial.println(" STALE ignored");
       return;
-    }
-    if (ts == lastTimestamp) {
-      Serial.println(" DUPLICATE replay, freshness unchanged");
     } else {
       lastTimestamp = ts;
+      paused = false;
       receivedMs = millis();
       validForMs = (kStaleSeconds - age) * 1000UL;
       Serial.println(" FRESH");
     }
   }
-  Serial.print("Home Assistant ");
-  Serial.print(data["date"].as<const char*>());
-  Serial.print(" ");
-  Serial.println(data["time"].as<const char*>());
+  if (!hold) {
+    Serial.print("Home Assistant ");
+    Serial.print(data["date"].as<const char*>());
+    Serial.print(" ");
+    Serial.println(data["time"].as<const char*>());
+  }
   serializeJson(data, Serial);
   Serial.println();
 }

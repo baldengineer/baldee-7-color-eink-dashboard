@@ -1,0 +1,39 @@
+{% macro clock(t) -%}
+  {%- set local = as_local(t) -%}
+  {{- local.strftime('%-I:%M %p' if local.date() == now().date() else '%b %-d, %-I:%M %p') -}}
+{%- endmacro %}
+{% set publisher = 'automation.e_paper_dashboard_snapshot' %}
+{% set run = state_attr(publisher, 'last_triggered') %}
+{% set uptime = 'sensor.eink_dashboard_feathers3_neo_uptime' %}
+{% set report = states[uptime].last_updated if has_value(uptime) else none %}
+{% set tracker = 'device_tracker.cmiyc' %}
+{% set known = has_value(tracker) %}
+{% set home = 'zone.home' in (state_attr(tracker, 'in_zones') or []) %}
+{% set hold = states('binary_sensor.eink_dashboard_feathers3_neo_updates_paused') %}
+{% set fault = is_state('binary_sensor.eink_dashboard_feathers3_neo_display_fault', 'on') %}
+# FeatherS3 Neo
+**{{ 'Location unavailable' if not known else 'James is home' if home else 'James is away' }}** · {% if hold == 'on' -%}
+  {{ 'Resume pending' if known and home else 'Updates paused' }} · Checks every 15 minutes
+{%- elif hold == 'off' -%}
+  {{ 'Pause pending' if known and not home else 'Updates active' if known and is_state(publisher, 'on') and not fault else 'No pause reported' }} · Checks every minute
+{%- else -%}
+  Waiting for the frame
+{%- endif %}
+
+{{ 'Last check-in **' ~ clock(report) ~ '**' if report else '**No recent check-in**' }} · {% if is_state(publisher, 'off') -%}
+  **Snapshots disabled**
+{%- elif not has_value(publisher) -%}
+  **Publisher unavailable**
+{%- elif run -%}
+  Publisher ran **{{ clock(run) }}**
+{%- else -%}
+  Waiting for the publisher
+{%- endif %}
+{% if fault %}
+
+**Panel fault.** The display has stopped refreshing.
+{% endif %}
+{% if is_state('binary_sensor.eink_dashboard_feathers3_neo_data_stale', 'on') %}
+
+**Stale data.** The frame has gone 35 minutes without a fresh snapshot.
+{% endif %}

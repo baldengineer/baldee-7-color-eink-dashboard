@@ -1,4 +1,22 @@
-# Chicago cart reminders
+# Home Assistant and the eInk display
+
+## Presence and display updates
+
+The [snapshot automation](eink-snapshot.yaml) uses the Home Assistant Companion App on James's iPhone. For another installation, replace every `device_tracker.cmiyc` with the phone's Mobile App tracker. Give the app background location access and a connection to Home Assistant away from Wi-Fi. Use Home Assistant 2026.7 or newer with `zone.home` and the current firmware on each subscriber.
+
+| Phone location | What Home Assistant retains on `eink/home/v1/snapshot` | Default Neo check-in |
+| --- | --- | --- |
+| Home | Full snapshot on arrival and every 15 minutes | Every minute |
+| Outside Home | A pause command on departure and every 15 minutes | Every 15 minutes |
+| Unknown or unavailable | Previous message unchanged until tracking recovers | Previous interval |
+
+Startup and tracker recovery also recheck the zone. A retained pause contains only `{"v":1,"ts":1797566400,"paused":true}` with the current Unix timestamp. No name, coordinates, or home readings travel in this command. All boards on this topic receive the same instruction. Older firmware rejects it and can still draw a stale screen.
+
+The Neo applies each change at its next check-in. **Updates paused** confirms the board received the hold. The image can show old readings throughout the pause. Taps, stale warnings on the panel, daily refreshes and OTA installations wait. The low-battery icon can still appear. After arrival the next fresh snapshot resumes normal operation, subject to the panel rest interval. Home Assistant's **eInk** dashboard shows the phone's presence and whether the board has caught up. **Live data** continues to show current readings.
+
+Use the [Display header](eink-display-header.jinja) as the content of the **eInk** dashboard's Markdown header card. It reads the phone's Home membership and the Neo's **Updates paused** sensor separately. A pending change means the two disagree. It never displays GPS coordinates.
+
+## Chicago cart reminders
 
 Home Assistant supplies the weekday row on both views. The panel shows
 white badges on black. A yellow underline identifies today, even on a
@@ -10,7 +28,7 @@ zone in Home Assistant. The [zone lookup guide](https://github.com/mampfes/hacs_
 describes the combination of zone IDs. Chicago uses project `3003` and district
 `CHICAGO`. Addresses on the same street can have different collection dates.
 
-## Set up a new installation
+### Set up a new installation
 
 1. Under **Settings → Devices & services**, add [Scrape](https://www.home-assistant.io/integrations/scrape/).
    Use GET with certificate verification. Substitute your combined zone ID
@@ -32,7 +50,7 @@ describes the combination of zone IDs. Chicago uses project `3003` and district
    Run its actions once and check the MQTT publish action in its trace. Keep
    only one publisher on `eink/home/v1/snapshot`.
 
-## What to check
+### What to check
 
 The service returns multiple years. The sensor keeps the next 28 days,
 including today, to fit within HA's state length limit. The template includes

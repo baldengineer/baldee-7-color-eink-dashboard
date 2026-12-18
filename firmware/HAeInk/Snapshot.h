@@ -25,4 +25,5 @@ struct Snapshot {
   char week[8];            // Sunday first: . ordinary, T trash, R recycling, B both
   uint8_t weekday;         // HA's local day, 0 = Sunday, valid when week is set
   char shortDate[9];       // optional compact date beside the weekday boxes
+  bool paused;             // retained hold command; only ts is meaningful
 };

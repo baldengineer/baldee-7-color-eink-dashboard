@@ -1,4 +1,4 @@
-"""Exercise the deployed Scrape and MQTT templates offline with PyYAML and Jinja2."""
+"""Exercise the deployed Scrape, MQTT and display header templates offline."""
 
 import json
 import unittest
@@ -35,10 +35,73 @@ class PickupTest(unittest.TestCase):
             is_number=lambda *_: False,
         )
         self.source = env.from_string((HA / "chicago-cart-pickups.jinja").read_text())
-        config = yaml.safe_load((HA / "eink-snapshot.yaml").read_text(encoding="utf-8"))
+        self.config = yaml.safe_load((HA / "eink-snapshot.yaml").read_text(encoding="utf-8"))
         # Windows strftime lacks the Linux unpadded day and hour flags used by HA.
-        template = config["actions"][-1]["data"]["payload"]
+        template = self.config["actions"][-1]["data"]["payload"]
         self.snapshot = env.from_string(template.replace("%-d", "%d").replace("%-I", "%I"))
+
+    def test_presence_publisher(self):
+        # Both transitions must interrupt a slow forecast, even between quarters.
+        self.assertEqual(self.config["mode"], "restart")
+        triggers = {t["trigger"]: t for t in self.config["triggers"]}
+        self.assertEqual(triggers["time_pattern"]["minutes"], "/15")
+        self.assertEqual(triggers["homeassistant"]["event"], "start")
+        tracker = {"entity_id": "device_tracker.cmiyc"}
+        for name in ("zone.entered", "zone.left"):
+            self.assertEqual(triggers[name]["target"], tracker)
+            self.assertEqual(triggers[name]["options"]["zone"], "zone.home")
+        self.assertEqual(triggers["state"]["entity_id"], tracker["entity_id"])
+        self.assertEqual(set(triggers["state"]["from"]), {"unknown", "unavailable"})
+
+        branch, before, forecast, after, home = self.config["actions"]
+        self.assertEqual(forecast["action"], "weather.get_forecasts")
+        away, stop = branch["then"]
+        self.assertIn("stop", stop)
+        self.assertEqual(branch["if"][0]["condition"], "zone.not_in_zone")
+        for gate in (branch["if"][0], before, after):
+            self.assertEqual(gate["target"], tracker)
+            self.assertEqual(gate["options"]["zone"], "zone.home")
+        for gate in (before, after):
+            self.assertEqual(gate["condition"], "zone.in_zone")
+        for step in (home, away):
+            self.assertEqual(step["action"], "mqtt.publish")
+            self.assertEqual(step["data"]["topic"], "eink/home/v1/snapshot")
+            self.assertEqual(step["data"]["qos"], 1)
+            self.assertIs(step["data"]["retain"], True)
+
+        # The firmware accepts only these three fields in a retained pause.
+        instant = datetime.fromtimestamp(1800000000, ZoneInfo("America/Chicago"))
+        pause = self.snapshot.environment.from_string(away["data"]["payload"])
+        self.assertEqual(json.loads(pause.render(now=lambda: instant)),
+                         {"v": 1, "ts": 1800000000, "paused": True})
+
+    def test_presence_header(self):
+        header = self.snapshot.environment.from_string(
+            (HA / "eink-display-header.jinja").read_text(encoding="utf-8"))
+        for phone, hold, status, interval in [
+            ("home", "off", "Updates active", "Checks every minute"),
+            ("away", "off", "Pause pending", "Checks every minute"),
+            ("away", "on", "Updates paused", "Checks every 15 minutes"),
+            ("home", "on", "Resume pending", "Checks every 15 minutes"),
+            ("unknown", "unavailable", "Waiting for the frame", "Location unavailable"),
+        ]:
+            with self.subTest(phone=phone, hold=hold):
+                values = {
+                    "device_tracker.cmiyc": phone,
+                    "automation.e_paper_dashboard_snapshot": "on",
+                    "binary_sensor.eink_dashboard_feathers3_neo_updates_paused": hold,
+                }
+                zones = ["zone.home"] if phone == "home" else []
+                text = header.render(
+                    states=values.get,
+                    has_value=lambda e: values.get(e) not in (None, "unknown", "unavailable"),
+                    is_state=lambda e, s: values.get(e) == s,
+                    state_attr=lambda e, attr: zones if attr == "in_zones" else None,
+                )
+                self.assertIn(status, text)
+                self.assertIn(interval, text)
+                if phone != "unknown":
+                    self.assertIn("James is " + phone, text)
 
     def payload(self, day, pickups):
         now = datetime.fromisoformat(day).replace(tzinfo=ZoneInfo("America/Chicago"))
@@ -48,6 +111,7 @@ class PickupTest(unittest.TestCase):
         )
         self.assertLessEqual(len(payload.encode()), 1024)
         data = json.loads(payload)
+        self.assertNotIn("paused", data)
         self.assertNotIn("pickup", data)
         self.assertIsNone(data["footer"])
         return data

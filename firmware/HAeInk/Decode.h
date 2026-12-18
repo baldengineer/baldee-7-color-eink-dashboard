@@ -102,7 +102,20 @@ inline bool decodeSnapshot(const uint8_t* payload, size_t length, Snapshot& out)
   const auto doors = data["doors"];
   const auto locks = data["locks"];
   if (!data["v"].is<int>() || data["v"] != 1 || !data["ts"].is<uint32_t>()) return false;
-  out.ts = data["ts"].as<uint32_t>();
+  const uint32_t ts = data["ts"].as<uint32_t>();
+  if (ts < kEarliestEpoch) return false;
+  const auto paused = data["paused"];
+  if (!paused.isUnbound()) {
+    // A hold is a separate, compact message. Only a complete snapshot
+    // without this key can release it.
+    if (data.size() != 3 || !paused.is<bool>() || !paused.as<bool>()) return false;
+    out = Snapshot{};
+    out.ts = ts;
+    out.paused = true;
+    return true;
+  }
+  out.ts = ts;
+  out.paused = false;
   // Older v1 publishers omit the field. Both missing and null hide the bulb.
   const auto lit = data["garage_lit"];
   if (!lit.isNull() && !lit.is<bool>()) return false;
@@ -123,8 +136,7 @@ inline bool decodeSnapshot(const uint8_t* payload, size_t length, Snapshot& out)
     out.weekday = weekday.as<uint8_t>();
     if (!data["short_date"].isNull() && !readText(data["short_date"], out.shortDate)) return false;
   }
-  return out.ts >= kEarliestEpoch &&
-         readText(data["date"], out.date, false) && readText(data["time"], out.time, false) &&
+  return readText(data["date"], out.date, false) && readText(data["time"], out.time, false) &&
          readText(weather["condition"], out.condition) && reading(weather["temp_f"], out.outdoor) &&
          pair(weather["today"], out.forecast[0]) && pair(weather["tomorrow"], out.forecast[1]) &&
          pair(rooms["kitchen"], out.rooms[0], true) && pair(rooms["lab"], out.rooms[1], true) &&

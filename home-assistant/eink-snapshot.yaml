@@ -1,14 +1,52 @@
 alias: E-paper dashboard snapshot
 description: >-
-  Publish a retained e-paper snapshot at startup and every 15 minutes.
-  Temperatures are in Fahrenheit. Missing readings and the unused footer are JSON null.
-mode: single
+  Publish a retained snapshot at home or a pause command while away.
+  Update on zone changes, tracker recovery, startup and every 15 minutes.
+mode: restart
 triggers:
   - trigger: homeassistant
     event: start
   - trigger: time_pattern
     minutes: "/15"
+  - trigger: zone.left
+    target:
+      entity_id: device_tracker.cmiyc
+    options:
+      zone: zone.home
+  - trigger: zone.entered
+    target:
+      entity_id: device_tracker.cmiyc
+    options:
+      zone: zone.home
+  - trigger: state
+    entity_id: device_tracker.cmiyc
+    from: ["unknown", "unavailable"]
+    not_to: ["unknown", "unavailable"]
 actions:
+  - alias: Hold the last frame while James is away
+    if:
+      - condition: zone.not_in_zone
+        target:
+          entity_id: device_tracker.cmiyc
+        options:
+          zone: zone.home
+    then:
+      - action: mqtt.publish
+        data:
+          topic: eink/home/v1/snapshot
+          qos: 1
+          retain: true
+          payload: >-
+            {{ {'v': 1, 'ts': as_timestamp(now()) | int, 'paused': true} | to_json }}
+      - stop: Leave the panel asleep
+
+  - alias: Keep the retained message unchanged if location is unavailable
+    condition: zone.in_zone
+    target:
+      entity_id: device_tracker.cmiyc
+    options:
+      zone: zone.home
+
   - alias: Fetch the daily forecast when available
     action: weather.get_forecasts
     target:
@@ -17,6 +55,13 @@ actions:
       type: daily
     response_variable: daily
     continue_on_error: true
+
+  - alias: Check again after the forecast request
+    condition: zone.in_zone
+    target:
+      entity_id: device_tracker.cmiyc
+    options:
+      zone: zone.home
 
   - alias: Publish current conditions, room readings, doors, locks and lights
     action: mqtt.publish

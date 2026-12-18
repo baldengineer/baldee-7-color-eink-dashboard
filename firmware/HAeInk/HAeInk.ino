@@ -179,7 +179,11 @@ void receiveSnapshot(int size) {
     return;
   }
   const uint32_t now = currentTime();
+  const bool wasPaused = dashboardState.paused();
   const Verdict result = dashboardState.accept(next, now, sessionMs());
+  // Change the MQTT expiry to match the new check-in period. Keep the
+  // discovery buffer and TLS/JSON allocations out of the receive callback.
+  if (dashboardState.paused() != wasPaused) session.discoveryPending = true;
   if (result != Verdict::Future && result != Verdict::Older) schedule.received = true;
   Serial.print("Snapshot ts=");
   Serial.print(next.ts);
@@ -196,7 +200,7 @@ void receiveSnapshot(int size) {
     case Verdict::Older: Serial.println(" REJECT out of order"); return;
     case Verdict::Duplicate: Serial.println(" DUPLICATE"); return;
     case Verdict::Stale: Serial.println(" STALE"); return;
-    case Verdict::Fresh: Serial.println(" FRESH"); break;
+    case Verdict::Fresh: Serial.println(dashboardState.paused() ? " PAUSED" : " FRESH"); break;
   }
   // Compare to the publisher's trace without logging household readings.
   uint32_t hash = 2166136261UL;
@@ -265,7 +269,7 @@ bool connectAndDiscover() {
 #else
   char config[Diagnostics::configSize];
 #endif
-  const size_t size = diagnostics.discovery(config);
+  const size_t size = diagnostics.discovery(config, dashboardState.paused());
   return size && openMqtt() && publish(diagnostics.configTopic, config, size, true);
 }
 
@@ -371,7 +375,7 @@ void setup() {
   }
 #endif
   Serial.print("Check-in seconds=");
-  Serial.println(power::updateSeconds);
+  Serial.println(dashboardState.paused() ? power::pausedSeconds : power::updateSeconds);
   Serial.println(power::windowed ? "Windowed Wi-Fi" : "Continuous Wi-Fi");
   display.epd2.setBusyCallback([](const void*) { processor.sleepFor(1); });
   if (!feedback.begin(power::continuousScan)) Serial.println("Tap feedback unavailable");
@@ -431,7 +435,7 @@ void serviceSensors(bool drawing) {
 
 void serviceMovement() {
   const Gesture gesture = movement.poll(sessionMs());
-  if (gesture == Gesture::None || dashboardState.batteryLow()) return;
+  if (gesture == Gesture::None || dashboardState.batteryLow() || dashboardState.paused()) return;
   if (diagnostics.fault) {
     feedback.blink(TapFeedback::Cue::Wait);
     return;
@@ -526,7 +530,7 @@ bool renderPanel(const char* updateFooter) {
 
 bool serviceDiagnostics() {
   const uint32_t now = sessionMs();
-  diagnostics.tick(now, dashboardState.mode);
+  diagnostics.tick(now, dashboardState.mode, dashboardState.paused());
   if (!diagnostics.due(now)) return true;
   float temperature;
   if (!readMcuTemperature(temperature)) temperature = NAN;
@@ -564,12 +568,15 @@ void networkFailure() {
   // Close even an incompletely opened socket. No MQTT DISCONNECT on a
   // failed session, so the broker can publish the offline will.
   network.stop();
+  bool slowRetry = dashboardState.paused();
 #if HA_EINK_OTA
   neoOta::inbox = {};
+  // A trial boot has only 90 seconds to confirm a telemetry ACK.
+  if (neoOta::verifying) slowRetry = false;
 #endif
   stopRadio();
   session.discoveryPending = true;
-  schedule.failure(sessionMs());
+  schedule.failure(sessionMs(), slowRetry);
   Serial.print("Network retry ms=");
   Serial.println(schedule.waitMs(sessionMs()));
 }
@@ -645,7 +652,10 @@ void serviceNetwork(bool hold, bool manualDue) {
       stopRadio();
       const uint32_t stopped = sessionMs();
       schedule.sleep(stopped, utcAt(stopped), (stopped - session.syncedAt) % 1000,
-                     dashboardState.sample.ts);
+                     dashboardState.sample.ts, dashboardState.paused());
+      // Reconnect once on a mode change to rediscover before sleeping.
+      // This also keeps discovery ahead of subscription on small boards.
+      if (session.discoveryPending) schedule.replay = true;
       Serial.print("Next window ms=");
       Serial.println(schedule.waitMs(stopped));
       return;
@@ -655,7 +665,8 @@ void serviceNetwork(bool hold, bool manualDue) {
   mqtt.poll();
   if (!mqtt.connected()) return networkFailure();
   if (power::windowed && schedule.waitForSnapshot(sessionMs(), currentTime(),
-                                                 dashboardState.sample.ts, manualDue)) return;
+                                                 dashboardState.sample.ts, manualDue,
+                                                 dashboardState.paused())) return;
 #if HA_EINK_OTA
   if (power::windowed && !manualDue && neoOta::inbox.waiting(sessionMs())) {
     schedule.checkAgain(sessionMs());
@@ -674,7 +685,7 @@ void serviceNetwork(bool hold, bool manualDue) {
   }
 #endif
   schedule.success();  // both subscription and telemetry succeeded
-  if (power::windowed) {
+  if (power::windowed || session.discoveryPending) {
 #if HA_EINK_OTA
     neoOta::inbox = {};
 #endif
@@ -705,7 +716,7 @@ void loop() {
   if (neoOta::verifying) manualDue = false;
 #endif
   currentTime();  // expire the sync even during long network outages
-  diagnostics.tick(now, dashboardState.mode);
+  diagnostics.tick(now, dashboardState.mode, dashboardState.paused());
   if (!hold) serviceSensors(false);
   serviceNetwork(hold, manualDue);
   // Finish the short communication window before the long panel cycle.

@@ -296,6 +296,12 @@ int main() {
   dashboardState.requestRefresh(nowMs);
   assert(run() == Result::Continue && reports.back().reason == "panel_rest" && !preflights);
   fresh();
+  Snapshot hold{};
+  hold.ts = epoch;
+  hold.paused = true;
+  dashboardState.accept(hold, epoch, nowMs);
+  assert(run() == Result::Continue && reports.back().reason == "paused" && !preflights && !draws);
+  fresh();
   Serial.input = "ota min 3.70\r\n";
   serialInput();
   powerCycle();

@@ -206,6 +206,7 @@ inline bool validateBoot() {
 inline const char* blocked() {
   if (!currentTime()) return "clock";
   if (diagnostics.fault) return "panel_fault";
+  if (dashboardState.paused()) return "paused";
   if (dashboardState.automaticRestMs(sessionMs())) return "panel_rest";
   if (!powerOk()) return "power";
   return nullptr;

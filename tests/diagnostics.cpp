@@ -24,14 +24,14 @@ int main() {
   assert(discovery["availability_topic"] == d.availabilityTopic);
   assert(discovery["qos"] == 1);
 #if defined(ARDUINO_ESP8266_ADAFRUIT_HUZZAH)
-  constexpr size_t count = 9;
+  constexpr size_t count = 10;
   assert(discovery["device"]["name"] == "eInk Dashboard HUZZAH ESP8266");
   assert(discovery["device"]["model"] == "Adafruit HUZZAH ESP8266");
   assert(discovery["components"]["free_bytes"]["name"] == "Free heap");
   assert(discovery["components"]["mcu_c"].isUnbound());
   assert(discovery["components"]["battery_v"].isUnbound());
 #elif HA_EINK_ESP32
-  constexpr size_t count = 17;
+  constexpr size_t count = 18;
 #if defined(ARDUINO_FEATHERS3NEO)
   assert(discovery["device"]["name"] == "eInk Dashboard FeatherS3 Neo");
   assert(discovery["device"]["model"] == "Unexpected Maker FeatherS3 Neo");
@@ -46,7 +46,7 @@ int main() {
   assert(battery["device_class"] == "voltage" && battery["unit_of_measurement"] == "V");
   assert(battery["state_class"] == "measurement");
 #else
-  constexpr size_t count = 10;
+  constexpr size_t count = 11;
   assert(discovery["device"]["name"] == "eInk Dashboard");
   assert(discovery["device"]["model"] == "Arduino UNO R4 WiFi");
   assert(discovery["components"]["free_bytes"]["name"] == "Free memory");
@@ -97,7 +97,8 @@ int main() {
       assert(entity["entity_category"] == "diagnostic");
     }
     assert(entity["expire_after"] == 3 * HA_EINK_UPDATE_SECONDS);
-    const bool binary = key == "stale" || key == "fault" || key == "int1_high";
+    const bool binary = key == "stale" || key == "fault" || key == "int1_high" ||
+                        key == "updates_paused";
     assert(entity["platform"] == (binary ? "binary_sensor" : "sensor"));
     if (key == "stale" || key == "fault") assert(entity["device_class"] == "problem");
   }
@@ -121,7 +122,7 @@ int main() {
   for (const char* key : {"last_refresh", "refresh_ms", "rssi", "stale",
                           "ambient_c", "humidity"})
     assert(state[key].isNull());
-  assert(state["fault"] == "OFF");
+  assert(state["fault"] == "OFF" && state["updates_paused"] == "OFF");
   d.publishedMs = 100;
   d.pending = false;
   assert(!d.due(99 + Diagnostics::intervalMs) && d.due(100 + Diagnostics::intervalMs));
@@ -142,6 +143,29 @@ int main() {
   assert(state["refresh_ms"] == 17358 && state["stale"] == "OFF");
   assert(state["rssi"] == -58 && state["free_bytes"] == 12000);
   assert(state["uptime_s"] == 2200);
+
+  // The panel stays fresh while the retained control message is in effect.
+  // A changed check-in period needs a new expiry for every sensor.
+  assert(discovery["components"]["updates_paused"]["name"] == "Updates paused");
+  d.pending = false;
+  d.tick(2200001, Screen::Fresh, true);
+  assert(d.pending && d.discovery(config, true));
+  assert(!deserializeJson(discovery, config));
+  for (JsonPairConst field : discovery["components"].as<JsonObjectConst>())
+    assert(field.value()["expire_after"] == 3 * power::pausedSeconds);
+  read(29.25f, -58, -2.25f, 48.16f, 3.786f);
+  assert(state["updates_paused"] == "ON" && state["stale"] == "OFF");
+  d.publishedMs = 2200001;
+  d.pending = false;
+  const uint32_t next = d.publishedMs + power::pausedSeconds * 1000UL;
+  assert(!d.due(next - 1) && d.due(next));
+  d.tick(2200002, Screen::Fresh, false);
+  assert(d.pending && d.discovery(config, false) == bytes);
+  assert(!deserializeJson(discovery, config));
+  for (JsonPairConst field : discovery["components"].as<JsonObjectConst>())
+    assert(field.value()["expire_after"] == 3 * HA_EINK_UPDATE_SECONDS);
+  read(29.25f, -58, -2.25f, 48.16f, 3.786f);
+  assert(state["updates_paused"] == "OFF");
 #if HA_EINK_ESP32
   assert(fabs(state["battery_v"].as<double>() - 3.79) < 0.001);
   d.movement.pinEnabled = true;

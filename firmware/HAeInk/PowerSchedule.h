@@ -14,16 +14,17 @@ inline uint32_t earlier(uint32_t a, uint32_t b) { return a < b ? a : b; }
 // Use UTC only to choose the next slot. Once armed, all waits use elapsed
 // milliseconds, including association, backoff and the display guards.
 inline uint32_t nextWindowMs(uint32_t utc, uint32_t fractionMs, uint32_t sample,
-                             uint32_t period = updateSeconds) {
-  if (!utc) return clockRetryMs;
+                             uint32_t period = updateSeconds, bool paused = false) {
+  if (!utc) return paused ? period * 1000UL : clockRetryMs;
   const uint32_t phase = utc % publishSeconds;
   uint32_t seconds = (period + offsetSeconds - utc % period) % period;
   if (!seconds) seconds = period;
   // Avoid an immediate second connection after boot, serial replay or a
   // clock correction unless there is a new quarter to collect.
-  if (seconds < 10 && phase + seconds < publishSeconds && sample >= utc - phase)
+  if (seconds < 10 && phase + seconds < publishSeconds && (paused || sample >= utc - phase))
     seconds += period;
-  if (period > 60 && sample < utc - phase) {
+  // A retained pause can span many quarters with no new publication.
+  if (!paused && period > 60 && sample < utc - phase) {
     // A late publisher, missing retained message or old replay. Spend at
     // most two extra windows per quarter. Minute polling already retries.
     for (uint32_t retry : {45U, 120U}) {
@@ -67,15 +68,16 @@ class Schedule {
     transition(Phase::Receiving, now, 0);
   }
 
-  bool finished(uint32_t now, uint32_t utc, uint32_t sample) const {
+  bool finished(uint32_t now, uint32_t utc, uint32_t sample, bool paused = false) const {
     if (now - started >= receiveMs) return true;
     // Give an old retained replay a short chance to be superseded live.
-    return received && (!utc || sample >= utc - utc % publishSeconds ||
+    return received && (paused || !utc || sample >= utc - utc % publishSeconds ||
                         utc % publishSeconds > 120);
   }
 
-  bool waitForSnapshot(uint32_t now, uint32_t utc, uint32_t sample, bool manualDue) {
-    if (finished(now, utc, sample)) return false;
+  bool waitForSnapshot(uint32_t now, uint32_t utc, uint32_t sample, bool manualDue,
+                       bool paused = false) {
+    if (finished(now, utc, sample, paused)) return false;
     // After DISCONNECT and the frame, resume an interrupted window
     // immediately instead of skipping a potentially new retained sample.
     if (manualDue) replay = true;
@@ -95,14 +97,16 @@ class Schedule {
     transition(Phase::Disconnecting, now, disconnectMs);
   }
 
-  void sleep(uint32_t now, uint32_t utc, uint32_t fractionMs, uint32_t sample) {
-    transition(Phase::Idle, now, nextWindowMs(utc, fractionMs, sample));
+  void sleep(uint32_t now, uint32_t utc, uint32_t fractionMs, uint32_t sample,
+             bool paused = false) {
+    const uint32_t period = paused ? pausedSeconds : updateSeconds;
+    transition(Phase::Idle, now, nextWindowMs(utc, fractionMs, sample, period, paused));
   }
 
-  void failure(uint32_t now) {
+  void failure(uint32_t now, bool paused = false) {
     replay = false;
     retryMs = retryMs ? earlier(maxRetryMs, retryMs * 2) : 5000;
-    transition(Phase::Backoff, now, retryMs);
+    transition(Phase::Backoff, now, paused ? pausedSeconds * 1000UL : retryMs);
   }
 
  private:

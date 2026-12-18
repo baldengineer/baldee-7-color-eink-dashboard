@@ -3,7 +3,68 @@
 #include <cstdio>
 #include <cstring>
 #include <string>
+#include "../firmware/HAeInk/DashboardState.h"
 #include "../firmware/HAeInk/Decode.h"
+
+static void testHold(Snapshot home) {
+  Snapshot hold = home;
+  auto decode = [&](const char* text) {
+    return decodeSnapshot(reinterpret_cast<const uint8_t*>(text), strlen(text), hold);
+  };
+  for (const char* invalid : {
+      R"({"v":1,"ts":1800000000,"paused":false})",
+      R"({"v":1,"ts":1800000000,"paused":"true"})",
+      R"({"v":1,"ts":1800000000,"paused":1})",
+      R"({"v":1,"ts":1800000000,"paused":null})",
+      R"({"v":1,"ts":1800000000,"paused":true,"date":"Monday"})",
+      R"({"v":1,"ts":0,"paused":true})",
+      R"({"v":1,"paused":true})",
+      R"({"v":2,"ts":1800000000,"paused":true})"}) {
+    assert(!decode(invalid));
+  }
+  assert(decode(R"({"v":1,"ts":1800000000,"paused":true})"));
+  assert(hold.paused && hold.ts == home.ts && !hold.date[0]);
+
+  DashboardState panel;
+  assert(panel.accept(hold, 0, 0) == Verdict::Unverified);
+  assert(panel.accept(hold, hold.ts - 61, 0) == Verdict::Future);
+  assert(!panel.paused());
+  assert(panel.accept(home, home.ts, 0) == Verdict::Fresh);
+  panel.displayed(1000);
+  assert(panel.toggleView(2000) && panel.requestRefresh(2000));
+  assert(panel.accept(hold, hold.ts, 3000) == Verdict::Fresh);
+  assert(panel.accept(hold, hold.ts, 4000) == Verdict::Duplicate);
+  assert(!panel.toggleView(5000) && !panel.requestRefresh(5000));
+  assert(panel.paused() && !panel.manualPending() && panel.view == View::Dashboard);
+  assert(panel.accept(home, home.ts, 6000) == Verdict::Fresh);
+  assert(!panel.paused() && panel.nextEventMs(6000) == kGuardMs - 5000);
+  assert(panel.due(kGuardMs + 1000));
+
+  // Reboot mid-trip with only an old retained hold. No waiting, stale or daily frame.
+  DashboardState boot;
+  const uint32_t now = hold.ts + 86400;
+  assert(boot.accept(hold, now, 0) == Verdict::Fresh);
+  boot.tick(2 * kDayMs);
+  assert(boot.mode == Screen::Fresh && !boot.due(2 * kDayMs));
+  assert(boot.nextEventMs(2 * kDayMs) == UINT32_MAX);
+  --home.ts;
+  assert(boot.accept(home, now, 2 * kDayMs) == Verdict::Older);
+  home.ts = now - kStaleSeconds;
+  assert(boot.accept(home, now, 2 * kDayMs) == Verdict::Stale);
+  assert(boot.paused() && boot.sample.ts == hold.ts);
+
+  // Show the protective icon once. Recovery waits for fresh home data.
+  boot.observeBattery(3.3f);
+  assert(boot.due(2 * kDayMs));
+  boot.displayed(2 * kDayMs);
+  boot.observeBattery(3.6f);
+  assert(boot.nextEventMs(2 * kDayMs) == UINT32_MAX);
+  home.ts = now;
+  assert(boot.accept(home, now, 2 * kDayMs) == Verdict::Fresh);
+  assert(!boot.paused() && boot.nextEventMs(2 * kDayMs) == kGuardMs);
+  assert(boot.accept(hold, now, 2 * kDayMs) == Verdict::Older);
+  assert(boot.due(2 * kDayMs + kGuardMs));
+}
 
 int main() {
   JsonDocument data;
@@ -27,7 +88,9 @@ int main() {
     assert(!strcmp(sample.locks[2], "locked"));
   };
 
-  assert(decode());
+  sample.paused = true;
+  assert(decode() && !sample.paused);
+  testHold(sample);
   // Old integer F readings still work. Conversion rounds only at the
   // quarter-degree C step, and room humidity stays in whole percent.
   assert(sample.outdoor == 89 && sample.rooms[2][0] == 73 && sample.rooms[2][1] == 52);
@@ -159,5 +222,5 @@ int main() {
   data["lights"]["plants"] = nullptr;
   data["lights"]["i_love_lamp"] = false;
   assert(!decode());
-  std::puts("Snapshot temperature, door, light, weekday and footer tests passed.");
+  std::puts("Snapshot hold, temperature, door, light, weekday and footer tests passed.");
 }

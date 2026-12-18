@@ -6,7 +6,9 @@ For the 3.3 V boards, follow the wiring and build guide for the [Unexpected Make
 
 For a wall-mounted build, [choose the enclosure for your board](enclosure/README.md). The FeatherS3 Neo and Uno R4 WiFi use different frames and backplates.
 
-Home Assistant publishes a JSON snapshot at startup and every 15 minutes. The MQTT broker retains the latest snapshot on `eink/home/v1/snapshot` at QoS 1. The Uno checks in **once a minute** during testing. It requests Wi-Fi shutdown between check-ins and sleeps between local tasks. A new snapshot queues one refresh in 28 strips of 16 rows, followed by panel hibernation.
+At home, Home Assistant publishes a JSON snapshot at startup, on arrival and every 15 minutes. The MQTT broker retains the latest message on `eink/home/v1/snapshot` at QoS 1. The Uno checks in **once a minute** during testing. It requests Wi-Fi shutdown between check-ins and sleeps between local tasks. A new snapshot queues one refresh in 28 strips of 16 rows, followed by panel hibernation.
+
+While the [Companion App tracker](home-assistant/README.md#presence-and-display-updates) is outside Home, the frame holds its image and checks for a new snapshot every 15 minutes. Set the tracker in the publisher to your own phone before installing it.
 
 See [power management](POWER.md) to switch to 15-minute check-ins or always-awake operation. The [power budget and measurement guide](POWER-BUDGET.md) covers the ESP32-S3 bridge, which stays awake for USB even when Wi-Fi is off.
 
@@ -93,7 +95,7 @@ The supplied display test erases the timestamp block once before drawing and kee
 
 ## Home Assistant diagnostics
 
-With MQTT discovery enabled on the default `homeassistant` prefix, open **Settings → Devices & services → MQTT → Devices → eInk Dashboard**. The Uno registers **Frame temperature** and **Frame humidity** as measurements on the same device as the eight diagnostics below. The measurements update about once a minute and are unknown when Thermo is unavailable. No extra YAML or changes to the snapshot automation are needed.
+With MQTT discovery enabled on the default `homeassistant` prefix, open **Settings → Devices & services → MQTT → Devices → eInk Dashboard**. The Uno registers **Frame temperature** and **Frame humidity** as measurements on the same device as the nine diagnostics below. The measurements update at each check-in and are unknown when Thermo is unavailable.
 
 | Diagnostic | Reading |
 | --- | --- |
@@ -103,6 +105,7 @@ With MQTT discovery enabled on the default `homeassistant` prefix, open **Settin
 | Free memory | Current gap between stack and heap in bytes |
 | Last display refresh | Time the most recent successful frame finished since boot, shown in local time |
 | Refresh duration | Milliseconds spent in the panel refresh step of that frame, excluding drawing and sleep |
+| Updates paused | On after the board receives a pause command. The panel holds its last image and the stale timer stops until a fresh snapshot arrives. |
 | Data stale | Problem when the snapshot reaches 35 minutes old or no verified sample has arrived for 35 minutes after boot |
 | Display fault | Problem when the display driver detects a failure or the Uno cannot safely mark the start of a frame in flash. Panel writes stop until reset, while diagnostics continue. |
 

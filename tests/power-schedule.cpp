@@ -79,6 +79,35 @@ void windows(uint32_t start) {
   assert(!s.waitMs(start + next) && !s.waitMs(start + kDayMs));
 }
 
+void pausedWindows(uint32_t start) {
+  static_assert(pausedSeconds == (updateSeconds == 900 ? 1800 : 900));
+  static_assert(quarter % pausedSeconds == 0);
+  const uint32_t periodMs = pausedSeconds * 1000UL;
+  const uint32_t oldPause = quarter - 86400;
+  Schedule s;
+  s.join(start);
+  s.subscribed(start);
+  // Still wait for the retained message in case the owner has returned.
+  assert(s.waitForSnapshot(start, quarter + 12, oldPause, false, true));
+  s.received = true;
+  assert(!s.waitForSnapshot(start + 40, quarter + 12, oldPause, false, true));
+  s.sleep(start, quarter + 12, 500, oldPause, true);
+  assert(s.waitMs(start) == periodMs - 4500);  // no +45 / +120 retries
+  assert(!s.canRun(start + periodMs - 4501, false, false));
+  assert(s.canRun(start + periodMs - 4500, false, false));
+  s.sleep(start, quarter + 7, 999, oldPause, true);
+  assert(s.waitMs(start) == periodMs + 1);
+  s.sleep(start, quarter + 901, 500, oldPause, true);
+  assert(s.waitMs(start) == 906500);  // next half-hour at :08 on either build
+  s.sleep(start, 0, 0, oldPause, true);
+  assert(s.waitMs(start) == periodMs);
+  s.failure(start, true);
+  assert(s.waitMs(start) == periodMs);
+  s.success();
+  s.sleep(start, quarter + 12, 500, quarter, false);
+  assert(s.waitMs(start) == updateSeconds * 1000UL - 4500);
+}
+
 void panel(uint32_t start) {
   DashboardState d;
   Snapshot sample{};
@@ -145,6 +174,7 @@ int main() {
   slots();
   for (uint32_t start : {0U, UINT32_MAX - 100U, UINT32_MAX - 50000U}) {
     windows(start);
+    pausedWindows(start);
     panel(start);
     gesturesDuringNetwork(start);
   }
