@@ -1,6 +1,6 @@
 #pragma once
 
-#include "Snapshot.h"
+#include "DashboardState.h"
 #include "FrameClimate.h"
 #include "HeaderValues.h"
 #include "WeatherIcon.h"
@@ -419,6 +419,61 @@ inline void entryView(Adafruit_GFX& c, const Snapshot& s, Screen mode, const Fra
   climatePanel(c, local);
 }
 
+inline void headline(Adafruit_GFX& c, const char* text, int middle, int scale) {
+  const Bounds b = measure(c, jumbo, text, scale);
+  c.setCursor(300 - b.w / 2 - b.x, middle - b.h / 2 - b.y);
+  c.setTextColor(GxEPD_WHITE);
+  c.print(text);
+}
+
+// A black gap on each side keeps the red slash distinct on colored e-paper.
+inline void strike(Adafruit_GFX& c, int y, int half, int width) {
+  for (int w : {width + width / 2, width}) {
+    const uint16_t ink = w == width ? GxEPD_RED : GxEPD_BLACK;
+    const int left = 300 - half, right = 300 + half;
+    const int top = y - half, bottom = y + half;
+    c.fillTriangle(left - w, top + w, left + w, top - w, right - w, bottom + w, ink);
+    c.fillTriangle(right + w, bottom - w, left + w, top - w, right - w, bottom + w, ink);
+  }
+}
+
+inline void warning(Adafruit_GFX& c, Outage outage, const StationAddress& station) {
+  c.fillScreen(GxEPD_BLACK);
+  if (outage == Outage::NoWiFi) {
+    // Cut a sector from three concentric rings above the signal dot.
+    for (int r : {204, 144, 84}) {
+      c.fillCircle(300, 242, r, GxEPD_WHITE);
+      c.fillCircle(300, 242, r - 31, GxEPD_BLACK);
+    }
+    c.fillRect(0, 242, 600, 206, GxEPD_BLACK);
+    c.fillTriangle(0, 0, 0, 242, 300, 242, GxEPD_BLACK);
+    c.fillTriangle(599, 0, 599, 242, 300, 242, GxEPD_BLACK);
+    c.fillCircle(300, 242, 23, GxEPD_WHITE);
+    strike(c, 141, 112, 10);
+    headline(c, "No WiFi", 360, 3);
+    return;
+  }
+
+  c.fillTriangle(222, 78, 300, 14, 378, 78, GxEPD_WHITE);
+  c.fillRect(244, 78, 113, 54, GxEPD_WHITE);
+  c.fillRect(285, 90, 31, 42, GxEPD_BLACK);
+  strike(c, 76, 56, 6);
+  headline(c, "No Home", 192, 2);
+  headline(c, "Assistant", 277, 2);
+
+  char ip[16], mac[18];
+  station.format(ip, mac);
+  const int ipWidth = measure(c, large, ip).w;
+  const int macWidth = measure(c, large, mac).w;
+  const int valueX = 300 + (measure(c, bold, "MAC").w + 24 -
+                            (ipWidth > macWidth ? ipWidth : macWidth)) / 2;
+  c.fillRect(0, 337, 600, 111, GxEPD_WHITE);
+  label(c, bold, "IP", valueX - 24, 379, GxEPD_BLACK, Align::Right);
+  label(c, bold, "MAC", valueX - 24, 425, GxEPD_BLACK, Align::Right);
+  label(c, large, ip, valueX, 379, GxEPD_BLACK, Align::Left);
+  label(c, large, mac, valueX, 425, GxEPD_BLACK, Align::Left);
+}
+
 }  // namespace dashboard
 
 inline void drawEmptyBattery(Adafruit_GFX& canvas) {
@@ -456,4 +511,14 @@ inline void drawDashboard(Adafruit_GFX& canvas, const Snapshot& sample, Screen m
 
 inline void drawDashboard(Adafruit_GFX& canvas, const Snapshot& sample, Screen mode) {
   drawDashboard(canvas, sample, mode, View::Dashboard, FrameClimate{});
+}
+
+inline void drawFrame(Adafruit_GFX& canvas, const DashboardState& state,
+                      const FrameClimate& climate, const char* updateFooter = nullptr) {
+  if (state.batteryLow()) drawEmptyBattery(canvas);
+  else if (!updateFooter && state.outage() != Outage::None)
+    dashboard::warning(canvas, state.outage(), state.station);
+  else
+    drawDashboard(canvas, state.sample, state.mode, state.view, climate,
+                  state.batteryVoltage, updateFooter);
 }

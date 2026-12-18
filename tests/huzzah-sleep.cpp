@@ -174,6 +174,8 @@ void timerAndBackoff() {
   session.diagnostics.fault = true;
   session.savedSleep = kEarliestEpoch;
   session.triedAt = now;
+  session.dashboard.station = {{192, 168, 10, 42}, {2, 3, 4, 5, 6, 7}};
+  session.dashboard.failure = Outage::NoHomeAssistant;
   session.dashboard.displayed(now);
   assert(session.dashboard.toggleView(now));
   deepSleep::Checkpoint record{};
@@ -185,6 +187,8 @@ void timerAndBackoff() {
   const uint32_t wake = offset + 70;
   assert(wake == now + 5100);
   assert(after.schedule.phase == power::Phase::Backoff && !after.schedule.waitMs(wake));
+  assert(after.dashboard.failure == Outage::NoHomeAssistant);
+  assert(after.dashboard.station.sameAs(session.dashboard.station));
   after.schedule.failure(wake);
   assert(after.schedule.waitMs(wake) == 10000);
   assert(missing.remainingMs(wake) == 24900 && !missing.waitingForInterrupt());
@@ -270,7 +274,7 @@ void invalidRecords() {
   record.image[0] ^= 1;
   rejected(rtc + 30010, true);
   record.save(session, imu, 1000, rtc, 30000);
-  record.marker = 0x48414508;  // v8 snapshots held whole Fahrenheit readings.
+  record.marker = 0x4841450A;  // v10 lacked the station and warning screen.
   record.checksum = record.digest();
   rejected(rtc + 30010, true);
   for (auto time : {rtc - 1, rtc + 100, rtc + 36000}) {

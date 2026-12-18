@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Connection.h"
 #include "HuzzahBattery.h"
 #include "Snapshot.h"
 
@@ -15,6 +16,16 @@ class DashboardState {
   Screen mode = Screen::Waiting;
   View view = View::Dashboard;
   float batteryVoltage = NAN;
+  StationAddress station;
+  Outage failure = Outage::None;
+
+  // MQTT can keep replaying the last retained snapshot while HA is down.
+  // Leave sample age independent of connection failures and retries.
+  Outage outage() const {
+    if (failure != Outage::None) return failure;
+    if (mode != Screen::Fresh && station.hasIP()) return Outage::NoHomeAssistant;
+    return Outage::None;
+  }
 
   // Keep the voltage latch separate from the last successful frame. The
   // battery may recover or dip again while a refresh is waiting on its guard.
@@ -109,6 +120,7 @@ class DashboardState {
 
   void restoreAfterUpdate(View desired) {
     shown = view = desired;
+    shownOutage = Outage::None;
     automaticPending = true;
     redrawRequested = false;
   }
@@ -119,7 +131,7 @@ class DashboardState {
     const uint32_t elapsed = nowMs - sleptMs;
     if (elapsed >= guard) return 0;
     const uint32_t remaining = guard - elapsed;
-    // Allow retained MQTT data to arrive before drawing a waiting screen.
+    // Allow retained MQTT data to arrive before drawing a startup warning.
     if (!manual && !low && mode == Screen::Waiting) return remaining;
     return remaining > bootCreditMs ? remaining - bootCreditMs : 0;
   }
@@ -151,6 +163,8 @@ class DashboardState {
     sleptMs = nowMs;
     batteryShown = low;
     shown = view;
+    shownOutage = outage();
+    shownStation = station;
     automaticPending = false;
     redrawRequested = false;
     canRecover = false;
@@ -162,14 +176,22 @@ class DashboardState {
     // A held icon suppresses every panel request, including fresh/stale
     // snapshots. Leaving it needs a frame even when the data is unchanged.
     if (low) return !batteryShown;
-    return !paused() && (batteryShown || automaticPending || manualPending());
+    if (paused()) return false;
+    const Outage next = outage();
+    if (batteryShown || manualPending() || next != shownOutage) return true;
+    // Repeated retries and expiry behind an existing warning should not
+    // flash the panel. A new DHCP lease does change the visible warning.
+    if (next != Outage::None) return next == Outage::NoHomeAssistant && !station.sameAs(shownStation);
+    return automaticPending;
   }
 
   bool low = false, batteryShown = false;
   View shown = View::Dashboard;
+  Outage shownOutage = Outage::None;
+  StationAddress shownStation;
   uint32_t receivedMs = 0, validForMs = 0;
   uint32_t sleptMs = 0, bootCreditMs = 0;
   bool canRecover = true;
-  bool automaticPending = true;  // show WAITING if the first sample never arrives
+  bool automaticPending = true;  // handle startup without a verified sample
   bool redrawRequested = false;
 };

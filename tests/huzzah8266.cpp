@@ -138,7 +138,8 @@ int main() {
   WiFi.statusCode = WL_CONNECTED;
   assert(!radio::ready());
   WiFi.ip = 3;
-  assert(radio::ready());
+  IPAddress ip(0, 0, 0, 0);
+  assert(radio::ready(&ip) && ip.last == 3);
   WiFi.stuck = true;
   assert(!radio::powerDown());
   WiFi.stuck = false;

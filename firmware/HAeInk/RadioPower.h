@@ -24,14 +24,15 @@ inline void start(const char* ssid, const char* pass) {
   modem.timeout(MODEM_TIMEOUT);
 }
 
-inline bool ready() {
+inline bool ready(IPAddress* address = nullptr) {
   if (!modem.beginned) return false;
   modem.timeout(commandTimeoutMs);
   // Bridge 0.4.1 reports WL_CONNECTED on STA_CONNECTED, before GOT_IP.
-  const bool connected = WiFi.status() == WL_CONNECTED &&
-                         !(WiFi.localIP() == IPAddress(0, 0, 0, 0));
+  IPAddress ip(0, 0, 0, 0);
+  if (WiFi.status() == WL_CONNECTED) ip = WiFi.localIP();
   modem.timeout(MODEM_TIMEOUT);
-  return connected;
+  if (address) *address = ip;
+  return !(ip == IPAddress(0, 0, 0, 0));
 }
 
 // Close MQTT/TCP and any UDP sockets first. Neither WiFi.disconnect()

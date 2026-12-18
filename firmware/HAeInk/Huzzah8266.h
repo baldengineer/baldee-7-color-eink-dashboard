@@ -33,8 +33,11 @@ inline void start(const char* ssid, const char* pass) {
   WiFi.begin(ssid, pass);
 }
 
-inline bool ready() {
-  return WiFi.status() == WL_CONNECTED && WiFi.localIP() != IPAddress(0, 0, 0, 0);
+inline bool ready(IPAddress* address = nullptr) {
+  if (WiFi.status() != WL_CONNECTED) return false;
+  const IPAddress ip = WiFi.localIP();
+  if (address) *address = ip;
+  return ip != IPAddress(0, 0, 0, 0);
 }
 
 inline bool powerDown() {

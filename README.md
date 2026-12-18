@@ -51,11 +51,11 @@ The display ignores single taps and sequences of four or more taps.
 
 ## Reading the screen
 
-**After a long power outage, the first verified snapshot can draw immediately.** The Uno uses network time and the saved panel sleep time to work out how much of the refresh interval remains. Without reliable timing, the waits start at boot. If no verified snapshot arrives, the previous image stays visible for three minutes before `WAITING FOR DATA` appears, unless you request an earlier redraw by tapping. A full update took about 19 seconds on the bench.
+**After a long power outage, the first verified snapshot can draw immediately.** The Uno uses network time and the saved panel sleep time to work out how much of the refresh interval remains. Without reliable timing, the waits start at boot. If no verified snapshot arrives, the previous image stays visible for three minutes before the automatic warning, unless you request an earlier redraw by tapping. A full update took about 19 seconds on the bench.
 
 Both views use a black background with white badges. The top bar shows Sunday through Saturday, with a yellow underline below today. The [Home Assistant snapshot](home-assistant/README.md) supplies the next seven days of pickups. Bin icons replace the weekday letters on a black tile for trash or a blue tile for recycling. A split box means both. Older snapshots still show the full date.
 
-The date and local Thermo reading sit beside the weekday boxes. The small circle fills clockwise from the top by one sixtieth for each minute past the hour in the Home Assistant snapshot. It is empty on the hour, a quarter full at :15 and half full at :30. Once the sample is 35 minutes old, the next refresh replaces the circle with a red `STALE` warning and hides weekday markers, door, lock and light states in both views.
+The date and local Thermo reading sit beside the weekday boxes. The small circle fills clockwise from the top by one sixtieth for each minute past the hour in the Home Assistant snapshot. It is empty on the hour, a quarter full at :15 and half full at :30.
 
 On the **HUZZAH32 and FeatherS3 Neo**, battery voltage appears in white above 3.50 V and red at or below it. At **3.40 V or lower**, the next permitted automatic refresh draws a single empty battery. The display ignores taps, new snapshots and daily redraws until a reading reaches **3.50 V or higher**. It then redraws with the latest data. Both automatic transitions respect the 180-second panel rest interval. A completed battery frame is remembered across resets.
 
@@ -70,6 +70,19 @@ A yellow bulb beside the garage temperature means the garage sensor measured mor
 A red name means the door is open. The lock icon independently shows locked (green) or unlocked (red). Three orange dots mean the lock is moving, and a red warning triangle means it is jammed. A yellow bulb means the light is on. A `?` next to a door name marks an unavailable contact. A `?` in place of an icon marks an unavailable device reading. The panel keeps its last image even without power. Check Home Assistant directly for current states.
 
 Entry Check counts confirmed locked deadbolts and shows each door contact separately. The graph stores the latest frame temperature in each 15-minute interval for six hours. It starts with one point after reset. Gaps indicate missing readings. Humidity is the current relative humidity at the frame.
+
+### Connection warnings
+
+Both views give way to a full-screen warning at the next permitted refresh.
+
+| No WiFi | No Home Assistant |
+| --- | --- |
+| ![Crossed-out Wi-Fi symbol and No WiFi](images/no-wifi.png) | ![Crossed-out house and No Home Assistant with example IP and MAC addresses](images/no-home-assistant.png) |
+| The board cannot join Wi-Fi, obtain an IP address or keep its connection during a check-in. Normal radio shutdown between check-ins does not trigger this warning. | Wi-Fi works, but the MQTT check-in fails, no verified snapshot arrives at startup, or the latest snapshot reaches 35 minutes old. The white strip shows the board's local IPv4 address and Wi-Fi MAC address. |
+
+Home Assistant publishes through MQTT. If the broker keeps replaying an old snapshot, its original timestamp determines when the warning appears. A failed check-in can also indicate a broker, clock or TLS problem. Check the serial log for the cause.
+
+The board retries in the background. Repeated failures alone do not redraw the same warning. A successful check-in with a fresh snapshot restores the selected view, even if the broker resends the same sample. Warnings and recovery respect the 180-second automatic refresh interval. An intentional away pause holds the current image, and the empty battery screen takes priority.
 
 ### Tap timing and feedback
 
@@ -109,7 +122,7 @@ With MQTT discovery enabled on the default `homeassistant` prefix, open **Settin
 | Data stale | Problem when the snapshot reaches 35 minutes old or no verified sample has arrived for 35 minutes after boot |
 | Display fault | Problem when the display driver detects a failure or the Uno cannot safely mark the start of a frame in flash. Panel writes stop until reset, while diagnostics continue. |
 
-The refresh readings start as unknown. The timestamp requires a synchronized clock. Data stale starts as unknown until the Uno can assess a snapshot or the 35-minute limit passes. A successful refresh can show a stale or waiting screen, so check both the timestamp and Data stale.
+The refresh readings start as unknown. The timestamp requires a synchronized clock. Data stale starts as unknown until the Uno can assess a snapshot or the 35-minute limit passes. A successful refresh can show a connection warning even while the cached sample is fresh.
 
 The board uses its existing MQTT client ID (`eink-` plus 12 hex digits from its Wi-Fi MAC) as `<id>`. Allow it to subscribe to `eink/home/v1/snapshot` and publish at QoS 1 to these topics.
 

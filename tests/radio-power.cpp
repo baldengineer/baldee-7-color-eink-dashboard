@@ -70,7 +70,8 @@ int main() {
     WiFi.associated = true;
     assert(!radio::ready());
     WiFi.address = true;
-    assert(radio::ready());
+    IPAddress ip(0, 0, 0, 0);
+    assert(radio::ready(&ip) && ip.last == 1);
     assert(modem.timeoutMs == MODEM_TIMEOUT && WiFi.timeoutMs == 10000);
     assert(radio::powerDown());
     assert(WiFi.leaves == i && modem.writes == i && modem.queries == i);

@@ -12,7 +12,7 @@ The [snapshot automation](eink-snapshot.yaml) uses the Home Assistant Companion 
 
 Startup and tracker recovery also recheck the zone. A retained pause contains only `{"v":1,"ts":1797566400,"paused":true}` with the current Unix timestamp. No name, coordinates, or home readings travel in this command. All boards on this topic receive the same instruction. Older firmware rejects it and can still draw a stale screen.
 
-The Neo applies each change at its next check-in. **Updates paused** confirms the board received the hold. The image can show old readings throughout the pause. Taps, stale warnings on the panel, daily refreshes and OTA installations wait. The low-battery icon can still appear. After arrival the next fresh snapshot resumes normal operation, subject to the panel rest interval. Home Assistant's **eInk** dashboard shows the phone's presence and whether the board has caught up. **Live data** continues to show current readings.
+The Neo applies each change at its next check-in. **Updates paused** confirms the board received the hold. The image can show old readings throughout the pause. Taps, connection warnings, daily refreshes and OTA installations wait. The low-battery icon can still appear. After arrival the next fresh snapshot resumes normal operation, subject to the panel rest interval. Home Assistant's **eInk** dashboard shows the phone's presence and whether the board has caught up. **Live data** continues to show current readings.
 
 Use the [Display header](eink-display-header.jinja) as the content of the **eInk** dashboard's Markdown header card. It reads the phone's Home membership and the Neo's **Updates paused** sensor separately. A pending change means the two disagree. It never displays GPS coordinates.
 
@@ -20,7 +20,7 @@ Use the [Display header](eink-display-header.jinja) as the content of the **eInk
 
 Home Assistant supplies the weekday row on both views. The panel shows
 white badges on black. A yellow underline identifies today, even on a
-pickup day. Stale and waiting screens hide the weekday row and footer.
+pickup day. [Connection warnings](../README.md#connection-warnings) replace both views, including the weekday row and footer.
 
 The [Chicago residential collection page](https://www.chicago.gov/city/en/sites/chicago-recycles/home/residential-recycling.html)
 uses Recycle Coach. Get the exact address match once and keep only the service
@@ -83,7 +83,7 @@ within the existing 1024-byte v1 payload. For example, `"..T.R.."` with
 | `short_date` | Compact date beside the boxes, up to eight printable ASCII characters. |
 | `footer` | Optional message, up to 47 printable ASCII characters. Missing, empty or null leaves the footer hidden. |
 
-The full `date` remains available for older firmware and stale screens.
+The full `date` remains available for older firmware.
 The panel uses it when the publisher omits the week. Additional event
 codes fall back to the weekday initial until the firmware knows their
 icons. No address or zone ID goes to the panel.

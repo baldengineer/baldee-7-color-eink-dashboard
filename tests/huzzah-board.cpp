@@ -125,7 +125,8 @@ void checkPower() {
   WiFi.statusCode = WL_CONNECTED;
   assert(!radio::ready());
   WiFi.last = 42;
-  assert(radio::ready());
+  IPAddress ip(0, 0, 0, 0);
+  assert(radio::ready(&ip) && ip.last == 42);
   WiFi.stuck = true;
   assert(!radio::powerDown());
   cpu.sleepFor(40);

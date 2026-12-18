@@ -273,8 +273,24 @@ bool connectAndDiscover() {
   return size && openMqtt() && publish(diagnostics.configTopic, config, size, true);
 }
 
+bool stationReady() {
+  IPAddress ip(0, 0, 0, 0);
+  if (!radio::ready(&ip)) return false;
+  for (int i = 0; i < 4; ++i) dashboardState.station.ip[i] = ip[i];
+  return true;
+}
+
 bool connectBroker() {
   Serial.println("Wi-Fi connected");
+  // Cache both addresses before even a time sync or TLS failure can end
+  // the window. On a failed WiFiS3 query keep the last known MAC for
+  // display, but never register an all-zero device in Home Assistant.
+  byte mac[6] = {};
+  WiFi.macAddress(mac);
+  if (!dashboardState.station.updateMAC(mac)) {
+    Serial.println("Wi-Fi MAC unavailable");
+    return false;
+  }
   // Re-anchor to UTC in scheduled windows without waking just for NTP.
   syncClock(kGuardMs);
 #if HA_EINK_ESP32 && MQTT_TLS
@@ -292,15 +308,6 @@ bool connectBroker() {
   }
   network.setX509Time(utc);
 #endif
-  byte mac[6] = {};
-  WiFi.macAddress(mac);
-  // A failed WiFiS3 query can leave the buffer untouched. Never register a
-  // second, all-zero device in Home Assistant if the modem didn't answer.
-  const byte emptyMac[6] = {};
-  if (memcmp(mac, emptyMac, sizeof(mac)) == 0) {
-    Serial.println("Wi-Fi MAC unavailable");
-    return false;
-  }
   diagnostics.identify(mac);
   mqtt.setId(diagnostics.id);
   mqtt.beginWill(diagnostics.availabilityTopic, 7, true, 1);
@@ -491,6 +498,8 @@ bool renderPanel(const char* updateFooter) {
   if (updateFooter && (batteryLow || diagnostics.fault || dashboardState.automaticRestMs(now))) return false;
   if (updateFooter) Serial.println(updateFooter);
   else if (batteryLow) Serial.println("View empty battery");
+  else if (dashboardState.outage() == Outage::NoWiFi) Serial.println("No WiFi");
+  else if (dashboardState.outage() == Outage::NoHomeAssistant) Serial.println("No Home Assistant");
   else Serial.println(dashboardState.view == View::Entries ? "View entries" : "View dashboard");
   Serial.print("Frame ");
   Serial.print(mode == Screen::Fresh ? "FRESH" : mode == Screen::Stale ? "STALE" : "WAITING");
@@ -501,8 +510,7 @@ bool renderPanel(const char* updateFooter) {
     storageFault();
     return false;
   }
-  if (!showFrame(dashboardState.sample, mode, dashboardState.view, climate,
-                 dashboardState.batteryVoltage, batteryLow, updateFooter)) {
+  if (!showFrame(dashboardState, climate, updateFooter)) {
     diagnostics.fault = true;
     diagnostics.pending = true;
     Serial.println(F("FAULT display stopped. Check BUSY, wiring and supply before reset."));
@@ -564,7 +572,11 @@ void stopRadio() {
   }
 }
 
-void networkFailure() {
+void networkFailure(bool joinTimeout = false) {
+  // A broken MQTT socket can also mean the radio lost its association.
+  // Check before deliberately powering it off for backoff.
+  dashboardState.failure = joinTimeout || !stationReady() ? Outage::NoWiFi
+                                                         : Outage::NoHomeAssistant;
   // Close even an incompletely opened socket. No MQTT DISCONNECT on a
   // failed session, so the broker can publish the offline will.
   network.stop();
@@ -621,8 +633,8 @@ void serviceNetwork(bool hold, bool manualDue) {
         schedule.interruptJoin(sessionMs());
         return;
       }
-      if (!radio::ready()) {
-        if (schedule.joinExpired(sessionMs())) networkFailure();
+      if (!stationReady()) {
+        if (schedule.joinExpired(sessionMs())) networkFailure(true);
         else schedule.checkAgain(sessionMs());
         return;
       }
@@ -684,6 +696,9 @@ void serviceNetwork(bool hold, bool manualDue) {
     default: break;
   }
 #endif
+  // Recovery can bring back the very same retained snapshot. Clear the
+  // failure even when the decoder correctly classifies it as a duplicate.
+  dashboardState.failure = Outage::None;
   schedule.success();  // both subscription and telemetry succeeded
   if (power::windowed || session.discoveryPending) {
 #if HA_EINK_OTA
