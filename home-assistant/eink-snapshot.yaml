@@ -34,7 +34,8 @@ actions:
         {% macro fahrenheit(value, units, returns) %}
           {% if is_number(value) and units in ['°C', '°F'] %}
             {% set f = value | float * 1.8 + 32 if units == '°C' else value | float %}
-            {% do returns(f | round | int) %}
+            {# Keep the 0.225 °F half-step for rounding to the nearest ¼ °C on the display. #}
+            {% do returns(f | round(3)) %}
           {% else %}
             {% do returns(none) %}
           {% endif %}

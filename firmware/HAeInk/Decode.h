@@ -36,7 +36,14 @@ inline bool reading(JsonVariantConst value, int16_t& out, bool humidity = false)
   if (!value.is<float>()) return false;
   const float n = value.as<float>();
   if (!(n >= (humidity ? 0 : -160) && n <= (humidity ? 100 : 160))) return false;
-  out = int16_t(roundf(n));
+  if (humidity) {
+    out = int16_t(roundf(n));
+  } else {
+    // One quarter of a degree C is 0.450 F. Use the publisher's thousandths
+    // so binary float error at a midpoint cannot change which way we round.
+    const long delta = lroundf(n * 1000) - 32000;
+    out = int16_t((delta + (delta < 0 ? -225 : 225)) / 450);
+  }
   return true;
 }
 

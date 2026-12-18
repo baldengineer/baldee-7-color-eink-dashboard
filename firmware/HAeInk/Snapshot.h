@@ -13,9 +13,10 @@ constexpr unsigned kMaxPayload = 1024;
 struct Snapshot {
   uint32_t ts;
   char date[41], time[17], condition[33];
+  // Temperatures are signed counts of quarter degrees Celsius after decoding.
   int16_t outdoor;
-  int16_t forecast[2][2];  // today, tomorrow: high and low in F
-  int16_t rooms[3][2];     // kitchen, lab, garage: F and RH
+  int16_t forecast[2][2];  // today, tomorrow: high and low
+  int16_t rooms[3][2];     // kitchen, lab, garage: temperature and whole % RH
   char doors[4][7];        // front, side, back and fridge
   char locks[3][10];       // front, side and back
   char lights[2][4];       // plants and I Love Lamp

@@ -344,21 +344,27 @@ void sampleChanges() {
 void climateHistory() {
   FrameClimate c;
   constexpr uint32_t quarter = 15 * 60 * 1000, sixHours = 24 * quarter;
-  assert(c.degreesC() == kUnknown && std::isnan(c.humidity));
+  assert(c.quarterDegreesC() == kUnknown && std::isnan(c.humidity));
   for (auto value : c.history) assert(value == kUnknown);
   c.record(0, 0, 0);
-  assert(c.degreesC() == 0 && c.humidity == 0);
+  assert(c.quarterDegreesC() == 0 && c.humidity == 0);
+  c.record(1, -0.125f, 55);
+  assert(c.quarterDegreesC() == -1);
+  c.record(2, 21.9f, 55);
+  assert(c.quarterDegreesC() == 88);
+  c.record(3, 21.37f, 55);
+  assert(c.quarterDegreesC() == 85 && c.history[24] == 214);
   c.record(quarter - 1, 21.25f, 55);
-  assert(c.degreesC() == 21 && c.history[24] == 213);
+  assert(c.quarterDegreesC() == 85 && c.history[24] == 213);
   c.record(quarter, NAN, NAN);
-  assert(c.degreesC() == kUnknown && std::isnan(c.humidity));
+  assert(c.quarterDegreesC() == kUnknown && std::isnan(c.humidity));
   assert(c.history[23] == 213 && c.history[24] == kUnknown);
   c.record(sixHours, -10, 50);
-  assert(c.history[0] == 213 && c.history[24] == -100 && c.degreesC() == -10);
+  assert(c.history[0] == 213 && c.history[24] == -100 && c.quarterDegreesC() == -40);
   for (int i = 1; i < 24; ++i) assert(c.history[i] == kUnknown);
   c.record(2 * sixHours + quarter, 25, NAN);
   for (int i = 0; i < 24; ++i) assert(c.history[i] == kUnknown);
-  assert(c.history[24] == 250 && c.degreesC() == 25);
+  assert(c.history[24] == 250 && c.quarterDegreesC() == 100);
 
   c.record(UINT32_MAX, 5, 40);
   const uint32_t next = c.slotStart + quarter;

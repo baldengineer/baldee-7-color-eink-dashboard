@@ -29,7 +29,7 @@ struct FrameClimate {
     history[slots - 1] = isfinite(celsius) ? int16_t(roundf(celsius * 10)) : kUnknown;
   }
 
-  int16_t degreesC() const {
-    return isfinite(celsius) ? int16_t(roundf(celsius)) : kUnknown;
+  int16_t quarterDegreesC() const {
+    return isfinite(celsius) ? int16_t(roundf(celsius * 4)) : kUnknown;
   }
 };

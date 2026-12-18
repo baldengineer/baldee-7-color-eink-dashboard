@@ -5,12 +5,19 @@
 #include "../firmware/HAeInk/HeaderValues.h"
 
 int main() {
-  assert(dashboard::snapshotCelsius(kUnknown) == kUnknown);
-  assert(dashboard::snapshotCelsius(32) == 0);
-  assert(dashboard::snapshotCelsius(72) == 22);
-  assert(dashboard::snapshotCelsius(81) == 27);
-  assert(dashboard::snapshotCelsius(31) == -1);
-  assert(dashboard::snapshotCelsius(-40) == -40);
+  auto temperature = [](int16_t quarters, const char* whole, int fraction) {
+    dashboard::TemperatureLabel value(quarters);
+    assert(!strcmp(value.whole, whole) && value.fraction == fraction);
+  };
+  temperature(kUnknown, "?", 0);
+  temperature(0, "0", 0);
+  temperature(1, "", 1);
+  temperature(-2, "-", 2);
+  temperature(88, "22", 0);
+  temperature(89, "22", 1);
+  temperature(90, "22", 2);
+  temperature(-91, "-22", 3);
+  temperature(-427, "-106", 3);
 
   Snapshot sample{};
   assert(dashboard::snapshotMinute(sample, Screen::Fresh) == -1);

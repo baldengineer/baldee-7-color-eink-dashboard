@@ -7,11 +7,20 @@
 
 namespace dashboard {
 
-// The v1 MQTT snapshot carries whole degrees Fahrenheit.
-inline int16_t snapshotCelsius(int16_t fahrenheit) {
-  if (fahrenheit == kUnknown) return kUnknown;
-  return int16_t(roundf((fahrenheit - 32) * 5.0f / 9.0f));
-}
+// The GFX fonts have no fraction glyphs. Keep the sign even for -1/4,
+// and omit the leading zero when the fraction stands alone.
+struct TemperatureLabel {
+  char whole[7] = "?";
+  uint8_t fraction = 0;
+
+  explicit TemperatureLabel(int16_t quarters) {
+    if (quarters == kUnknown) return;
+    const int magnitude = quarters < 0 ? -quarters : quarters;
+    fraction = magnitude % 4;
+    if (magnitude && magnitude < 4) strcpy(whole, quarters < 0 ? "-" : "");
+    else snprintf(whole, sizeof(whole), "%d", quarters / 4);
+  }
+};
 
 // Use the snapshot's local time, including in zones offset from UTC by
 // part of an hour. A missing minute is different from an empty pie at :00.

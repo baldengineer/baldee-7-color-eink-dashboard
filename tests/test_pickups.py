@@ -52,6 +52,31 @@ class PickupTest(unittest.TestCase):
         self.assertIsNone(data["footer"])
         return data
 
+    def test_temperature_precision(self):
+        garage = "sensor.garage_baldsense_garage_temperature"
+        states = {
+            "weather.home": "cloudy",
+            garage: "69.875",
+            "sensor.garage_baldsense_garage_humidity": "51.6",
+        }
+        attrs = {
+            ("weather.home", "temperature"): -0.125,
+            ("weather.home", "temperature_unit"): "°C",
+            (garage, "unit_of_measurement"): "°F",
+        }
+        payload = self.snapshot.render(
+            now=lambda: datetime(2026, 12, 17, tzinfo=ZoneInfo("America/Chicago")),
+            states=lambda entity: states.get(entity, "unknown"),
+            state_attr=lambda entity, key: attrs.get((entity, key)),
+            has_value=lambda entity: entity in states,
+            is_number=lambda value: value not in (None, "unknown"),
+        )
+        self.assertLessEqual(len(payload.encode()), 1024)
+        data = json.loads(payload)
+        self.assertEqual(data["weather"]["temp_f"], 31.775)
+        self.assertEqual(data["rooms"]["garage"], [69.875, 52])
+        self.assertEqual(data["rooms"]["kitchen"], [None, None])
+
     def test_live_feed_shape(self):
         # Include a cancellation, a holiday notice, an unrelated drop-off,
         # a replacement date, a duplicate, and a pickup outside the window.

@@ -134,18 +134,40 @@ inline void weekRow(Adafruit_GFX& c, const Snapshot& s) {
   label(c, small, s.shortDate, 349, 33, GxEPD_WHITE, Align::Center, 72);
 }
 
-inline void header(Adafruit_GFX& c, const Snapshot& s, Screen mode, int16_t localC,
+// Stack two ASCII digits over a short rule. The header and the narrowest
+// temperature labels use the built-in 5x7 digits.
+inline void fraction(Adafruit_GFX& c, uint8_t quarters, int x, int y,
+                     const GFXfont* font, uint16_t ink) {
+  const char numerator[] = {quarters == 3 ? '3' : '1', 0};
+  const char denominator[] = {quarters == 2 ? '2' : '4', 0};
+  if (!font) {
+    c.setFont();
+    c.drawChar(x - 2, y - 8, numerator[0], ink, ink, 1);
+    c.drawFastHLine(x - 3, y, 7, ink);
+    c.drawChar(x - 2, y + 2, denominator[0], ink, ink, 1);
+    return;
+  }
+  const Bounds digit = measure(c, *font, "2");
+  label(c, *font, numerator, x, y - 4, ink);
+  c.fillRect(x - digit.w / 2 - 2, y - 1, digit.w + 4, 2, ink);
+  label(c, *font, denominator, x, y + digit.h + 2, ink);
+}
+
+inline void header(Adafruit_GFX& c, const Snapshot& s, Screen mode, int16_t localQuarters,
                    float batteryVoltage) {
   const bool waiting = mode == Screen::Waiting;
   const bool stale = mode == Screen::Stale;
   if (mode == Screen::Fresh && s.week[0]) weekRow(c, s);
   else label(c, bold, waiting ? "Waiting for data" : s.date, 15, 36, GxEPD_WHITE, Align::Left, 358);
-  char value[7] = "?";
-  if (localC != kUnknown) snprintf(value, sizeof(value), "%d", int(localC));
-  const int right = 410 + measure(c, bold, value).w / 2;
-  label(c, bold, value, right, 36, GxEPD_WHITE, Align::Right);
-  c.drawCircle(right + 5, 22, 3, GxEPD_WHITE);
-  c.drawCircle(right + 5, 22, 2, GxEPD_WHITE);
+  const TemperatureLabel value(localQuarters);
+  const int digits = measure(c, bold, value.whole).w;
+  const int extra = value.fraction ? 10 : 0;
+  const int left = 413 - (digits + extra + 9) / 2;
+  label(c, bold, value.whole, left, 36, GxEPD_WHITE, Align::Left);
+  if (value.fraction) fraction(c, value.fraction, left + digits + 5, 28, nullptr, GxEPD_WHITE);
+  const int degree = left + digits + extra + 5;
+  c.drawCircle(degree, 22, 3, GxEPD_WHITE);
+  c.drawCircle(degree, 22, 2, GxEPD_WHITE);
   char battery[8];
   if (batteryLabel(batteryVoltage, battery)) {
     const uint16_t ink = batteryVoltage <= 3.5f ? GxEPD_RED : GxEPD_WHITE;
@@ -156,28 +178,40 @@ inline void header(Adafruit_GFX& c, const Snapshot& s, Screen mode, int16_t loca
   else if (minute >= 0) minutePie(c, minute);
 }
 
-// The bundled ASCII fonts omit the degree sign. Include its width when centering.
-inline void temperature(Adafruit_GFX& c, int16_t value, int x, int y, int width) {
-  if (value == kUnknown) {
+// Share a column with the degree sign so the fraction never shrinks the
+// whole number, even with the garage light on.
+inline void temperature(Adafruit_GFX& c, int16_t quarters, int x, int y, int width) {
+  if (quarters == kUnknown) {
     label(c, jumbo, "?", x, y + 17);
     return;
   }
-  char text[7];
-  snprintf(text, sizeof(text), "%d", int(value));
-  Bounds b = measure(c, jumbo, text, 2);
+  const TemperatureLabel value(quarters);
+  if (quarters && quarters > -4 && quarters < 4) {
+    const int center = x - 13 + (quarters < 0 ? 14 : 0);
+    if (quarters < 0) c.fillRect(center - 39, y - 3, 21, 6, GxEPD_BLACK);
+    fraction(c, value.fraction, center, y, &large, GxEPD_BLACK);
+    c.fillCircle(center + 26, y - 21, 8, GxEPD_BLACK);
+    c.fillCircle(center + 26, y - 21, 5, GxEPD_WHITE);
+    return;
+  }
+  Bounds b = measure(c, jumbo, value.whole, 2);
   const bool compact = b.w + 30 > width;
-  if (compact) b = measure(c, large, text, 2);
+  if (compact) b = measure(c, large, value.whole, 2);
   const bool smallest = b.w + 22 > width;
-  if (smallest) b = measure(c, jumbo, text);
+  if (smallest) b = measure(c, jumbo, value.whole);
   const int radius = smallest ? 6 : compact ? 8 : 11;
   const int left = x - (b.w + 2 * radius + 6) / 2;
   const int top = y - b.h / 2;
   c.setCursor(left - b.x, top - b.y);
   c.setTextColor(GxEPD_BLACK);
-  c.print(text);
+  c.print(value.whole);
   const int dx = left + b.w + radius + 5;
   c.fillCircle(dx, top + radius, radius, GxEPD_BLACK);
   c.fillCircle(dx, top + radius, radius * 2 / 3, GxEPD_WHITE);
+  if (value.fraction) {
+    fraction(c, value.fraction, dx, y + (compact ? 10 : 13),
+             smallest ? nullptr : compact ? &small : &bold, GxEPD_BLACK);
+  }
 }
 
 inline void lockIcon(Adafruit_GFX& c, int x, int y, bool locked, int scale = 1) {
@@ -244,10 +278,10 @@ inline void weather(Adafruit_GFX& c, const Snapshot& s, Screen mode) {
   if (icon == Icon::Unknown || icon == Icon::Alert) {
     label(c, jumbo, icon == Icon::Alert ? "!" : "?", columnX[0], 135);
   }
-  temperature(c, snapshotCelsius(s.outdoor), columnX[1], 103, 169);
+  temperature(c, s.outdoor, columnX[1], 103, 169);
   label(c, bold, "Chicago", columnX[1], 166);
   const bool lit = mode == Screen::Fresh && s.garageLit;
-  temperature(c, snapshotCelsius(s.rooms[2][0]), lit ? 476 : columnX[2], 103, lit ? 131 : 169);
+  temperature(c, s.rooms[2][0], lit ? 476 : columnX[2], 103, lit ? 131 : 169);
   label(c, bold, "Garage", columnX[2], 166);
   if (lit) {
     // Leave the full-sized light icons to the equipment badges.
@@ -402,7 +436,7 @@ inline void drawDashboard(Adafruit_GFX& canvas, const Snapshot& sample, Screen m
                           View view, const FrameClimate& climate, float batteryVoltage = NAN,
                           const char* updateFooter = nullptr) {
   canvas.fillScreen(GxEPD_BLACK);
-  dashboard::header(canvas, sample, mode, climate.degreesC(), batteryVoltage);
+  dashboard::header(canvas, sample, mode, climate.quarterDegreesC(), batteryVoltage);
   if (!updateFooter && view == View::Entries) {
     dashboard::entryView(canvas, sample, mode, climate);
     return;

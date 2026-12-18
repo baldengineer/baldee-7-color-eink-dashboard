@@ -61,6 +61,8 @@ void wakeGesture(int taps, bool timer, unsigned failures = 0) {
   DashboardSession before;
   Snapshot sample{};
   sample.ts = 1800000000;
+  sample.outdoor = -1;  // -1/4 C
+  sample.rooms[2][0] = 55;  // 13 3/4 C
   sample.garageLit = true;
   strcpy(sample.footer, "Rain expected after 5 PM");
   strcpy(sample.week, "....RT.");
@@ -96,6 +98,7 @@ void wakeGesture(int taps, bool timer, unsigned failures = 0) {
   assert(now == 1000 + elapsed);
   assert(after.schedule.waitMs(now) == window - elapsed);
   assert(after.dashboard.mode == Screen::Fresh && !after.dashboard.due(now));
+  assert(after.dashboard.sample.outdoor == -1 && after.dashboard.sample.rooms[2][0] == 55);
   assert(after.dashboard.sample.garageLit);
   assert(!strcmp(after.dashboard.sample.footer, "Rain expected after 5 PM"));
   assert(!strcmp(after.dashboard.sample.week, "....RT.") && after.dashboard.sample.weekday == 3);
@@ -255,7 +258,7 @@ void invalidRecords() {
   record.image[0] ^= 1;
   rejected(rtc + 30010, true);
   record.save(session, imu, 1000, rtc, 30000);
-  ++record.marker;
+  record.marker = 0x48414508;  // v8 snapshots held whole Fahrenheit readings.
   record.checksum = record.digest();
   rejected(rtc + 30010, true);
   for (auto time : {rtc - 1, rtc + 100, rtc + 36000}) {

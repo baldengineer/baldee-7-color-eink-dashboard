@@ -57,7 +57,9 @@ On the **HUZZAH32 and FeatherS3 Neo**, battery voltage appears in white above 3.
 
 Wi-Fi check-ins, MQTT diagnostics and local sensor sampling continue during the hold. The thresholds use the unrounded local voltage even when Home Assistant is offline. Invalid readings leave the hold unchanged and the voltage field blank. USB alone can produce a plausible charger voltage, so use battery sensing with a battery connected. The Uno and HUZZAH8266 lack battery sensing and skip this feature.
 
-All displayed temperatures are in Celsius. The firmware converts the outdoor and garage readings from the Fahrenheit values in the v1 MQTT snapshot. The frame sensor and its six-hour graph use Celsius directly.
+Chicago, Garage and the frame temperature in the header show Celsius rounded to the nearest quarter degree. For example, 21.2°C displays as 21¼°, 21.5°C as 21½°, 21.8°C as 21¾° and 21.9°C as 22°. Exact ties round away from zero. The six-hour graph still records tenths of a degree.
+
+The display needs updated firmware to draw fractions. Update the [Home Assistant snapshot automation](home-assistant/eink-snapshot.yaml) to preserve decimal Fahrenheit readings from the outdoor and garage sensors. Either update can go first. Older snapshots still work, but the display cannot recover precision already lost to whole-degree Fahrenheit rounding.
 
 A yellow bulb beside the garage temperature means the garage sensor measured more than 0 lx. The bulb stays hidden in darkness, when the reading is missing or unavailable, and when the snapshot is stale. Older v1 snapshots can omit `garage_lit`.
 

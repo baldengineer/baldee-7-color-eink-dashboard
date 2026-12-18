@@ -9,7 +9,7 @@ int main() {
   JsonDocument data;
   assert(!deserializeJson(data, R"({
     "v":1,"ts":1800000000,"date":"Friday, January 15","time":"2:00 AM",
-    "weather":{"condition":"sunny","temp_f":72,"today":[75,55],"tomorrow":[73,51]},
+    "weather":{"condition":"sunny","temp_f":72,"today":[81,31],"tomorrow":[32,-40]},
     "rooms":{"kitchen":[70,45],"lab":[69,40],"garage":[65,52]},
     "doors":{"front":"closed","side":"open","back":"open","fridge":"closed"},
     "locks":{"front":"locked","side":"unlocked","back":"locked"},
@@ -27,6 +27,34 @@ int main() {
     assert(!strcmp(sample.locks[2], "locked"));
   };
 
+  assert(decode());
+  // Old integer F readings still work. Conversion rounds only at the
+  // quarter-degree C step, and room humidity stays in whole percent.
+  assert(sample.outdoor == 89 && sample.rooms[2][0] == 73 && sample.rooms[2][1] == 52);
+  assert(sample.forecast[0][0] == 109 && sample.forecast[0][1] == -2);
+  assert(sample.forecast[1][0] == 0 && sample.forecast[1][1] == -160);
+  data["weather"]["temp_f"] = 31.775;  // exactly -0.125 C
+  data["rooms"]["garage"][0] = 69.875;
+  assert(decode() && sample.outdoor == -1 && sample.rooms[2][0] == 84);
+  data["weather"]["temp_f"] = nullptr;
+  data["rooms"]["garage"][0] = nullptr;
+  assert(decode() && sample.outdoor == kUnknown && sample.rooms[2][0] == kUnknown);
+  data["rooms"]["garage"][0] = 65;
+  for (double f : {-160.001, 160.001}) {
+    data["weather"]["temp_f"] = f;
+    assert(!decode());
+  }
+  // Test either side of each rounding boundary and the carry to 1 degree.
+  for (int sign : {-1, 1}) {
+    for (int q = 0; q < 4; ++q) {
+      const int midpoint = 225 + q * 450;
+      for (int offset : {-1, 0, 1}) {
+        data["weather"]["temp_f"] = 32 + sign * (midpoint + offset) / 1000.0;
+        assert(decode() && sample.outdoor == sign * (q + (offset >= 0)));
+      }
+    }
+  }
+  data["weather"]["temp_f"] = 72;
   assert(decode());
   assert(!strcmp(sample.doors[2], "open") && !strcmp(sample.doors[3], "closed"));
   assert(!strcmp(sample.lights[0], "on") && !strcmp(sample.lights[1], "off"));
@@ -131,5 +159,5 @@ int main() {
   data["lights"]["plants"] = nullptr;
   data["lights"]["i_love_lamp"] = false;
   assert(!decode());
-  std::puts("Snapshot door, light, weekday and footer tests passed.");
+  std::puts("Snapshot temperature, door, light, weekday and footer tests passed.");
 }
