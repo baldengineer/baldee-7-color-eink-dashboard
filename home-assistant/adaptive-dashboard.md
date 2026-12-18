@@ -19,6 +19,8 @@ Open **eInk → Settings** in Home Assistant. The left side of the physical midd
 | Plants | Time at or above the lux threshold since local midnight. The bar shows progress to the daily goal. A zero goal hides the bar. |
 | Lab | Temperature and relative humidity. |
 
+On badges that pair temperature with humidity, the blue drop shows the nearest fill level. It is empty at 0–12% RH, a quarter full at 13–49%, three quarters full at 50–87% and full at 88–100%. A `?` means the reading is unavailable. The standalone **Garage RH** tile still shows the percentage.
+
 **Garage graph** pins the graph. The frame stores one point per 15-minute bucket, up to six hours. History starts empty after a cold boot. Empty buckets remain gaps, including at a 30-minute publication interval. **Precipitation** and **Dishwasher** return to Sun and Kitchen when there is no active event. **Blank** leaves a slot empty.
 
 The minimum precipitation chance applies to forecasts with a numeric percentage. **Allow forecasts without a percentage** also accepts an explicit rain or snow condition from services such as Met.no. The preview then says *forecast*. An amount of precipitation is never interpreted as a percentage.

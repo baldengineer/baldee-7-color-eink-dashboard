@@ -48,17 +48,42 @@ inline void forecastTile(Adafruit_GFX& c, int x, int y, const int16_t (&pair)[2]
   }
 }
 
+constexpr int dropRadius = 18;
+
+inline void humidityDrop(Adafruit_GFX& c, int x, int y, int16_t percent) {
+  const int quarters = humidityQuarters(percent);
+  if (quarters < 0) {
+    label(c, bold, "?", x, y + 9, GxEPD_BLUE);
+    return;
+  }
+
+  c.fillTriangle(x, y - 24, x - 15, y - 4, x + 15, y - 4, GxEPD_BLUE);
+  c.fillCircle(x, y + 6, dropRadius, GxEPD_BLUE);
+  // Clear the space above the waterline, leaving a blue rim. Each group
+  // gives the inside half-widths for one quarter of the drop, top down.
+  static constexpr uint8_t inside[] = {
+     0,  1,  2,  2,  3,  4,  5,  5,  6,  7,
+     8,  8,  9, 10, 11, 11, 12, 13, 13, 14,
+    14, 14, 15, 15, 15, 15, 15, 15, 15, 14,
+    14, 14, 13, 13, 12, 11, 10,  9,  7,  5
+  };
+  const int emptyRows = (4 - quarters) * (sizeof(inside) / 4);
+  for (int row = 0; row < emptyRows; ++row) {
+    const int half = inside[row];
+    c.drawFastHLine(x - half, y - 19 + row, 2 * half + 1, GxEPD_WHITE);
+  }
+}
+
 inline void roomTile(Adafruit_GFX& c, int x, int y, const int16_t (&room)[2], const char* name) {
   block(c, x, y, name);
   const TileTemperature temp(room[0]);
-  char humidity[8] = "?";
-  if (room[1] != kUnknown) snprintf(humidity, sizeof(humidity), "%d%%", room[1]);
-  const int rh = measure(c, bold, humidity).w;
   for (auto font : {&jumbo, &large, &bold, &small}) {
-    const int total = temp.width(c, *font) + 11 + rh;
+    const int dropCenter = temp.width(c, *font) + 11 + dropRadius;
+    const int total = dropCenter + dropRadius + 1;
     if (total > 169) continue;
-    temp.draw(c, *font, x - total / 2, y);
-    label(c, bold, humidity, x + total / 2, y + 9, GxEPD_BLUE, Align::Right);
+    const int left = x - total / 2;
+    temp.draw(c, *font, left, y);
+    humidityDrop(c, left + dropCenter, y, room[1]);
     break;
   }
 }

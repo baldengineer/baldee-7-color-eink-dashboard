@@ -1,7 +1,9 @@
 // Host test. Compile as C++17 without Arduino libraries.
 #include <cassert>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
+#include <initializer_list>
 #include "../firmware/HAeInk/HeaderValues.h"
 
 int main() {
@@ -18,6 +20,16 @@ int main() {
   temperature(90, "22", 2);
   temperature(-91, "-22", 3);
   temperature(-427, "-106", 3);
+
+  assert(dashboard::humidityQuarters(kUnknown) == -1);
+  assert(dashboard::humidityQuarters(101) == -1);
+  for (int rh = 0; rh <= 100; ++rh) {
+    int nearest = 0;
+    for (int level : {25, 75, 100}) {
+      if (std::abs(rh - level) <= std::abs(rh - nearest)) nearest = level;
+    }
+    assert(dashboard::humidityQuarters(rh) * 25 == nearest);
+  }
 
   Snapshot sample{};
   assert(dashboard::snapshotMinute(sample, Screen::Fresh) == -1);
@@ -44,5 +56,5 @@ int main() {
   assert(dashboard::batteryLabel(3.702f, label) && !strcmp(label, "3.70 V"));
   assert(dashboard::batteryLabel(3.998f, label) && !strcmp(label, "4.00 V"));
   assert(dashboard::batteryLabel(4.086f, label) && !strcmp(label, "4.09 V"));
-  std::puts("Celsius, snapshot minute and battery label tests passed.");
+  std::puts("Celsius, humidity, snapshot minute and battery label tests passed.");
 }

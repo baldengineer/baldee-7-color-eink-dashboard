@@ -7,6 +7,15 @@
 
 namespace dashboard {
 
+// Nearest of 0, 25, 75 and 100% for whole-percent readings. Round ties up.
+inline int humidityQuarters(int16_t percent) {
+  if (percent < 0 || percent > 100) return -1;
+  if (percent < 13) return 0;
+  if (percent < 50) return 1;
+  if (percent < 88) return 3;
+  return 4;
+}
+
 // The GFX fonts have no fraction glyphs. Keep the sign even for -1/4,
 // and omit the leading zero when the fraction stands alone.
 struct TemperatureLabel {
