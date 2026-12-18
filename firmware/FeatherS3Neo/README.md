@@ -4,7 +4,7 @@
 
 For a wall-mounted build, use the [FeatherS3 Neo enclosure and placement template](../../enclosure/feathers3-neo/README.md). The frame leaves USB-C accessible, and the backplate has room for outward-facing right-angle headers and Dupont leads.
 
-The [OTA implementation plan](../../home-assistant/feathers3-neo-ota-plan.md) describes proposed firmware updates through the normal Home Assistant check-in. The current sketch still requires USB for updates.
+The Neo optionally installs signed firmware during a [Home Assistant check-in](#over-the-air-updates). The first installation still requires USB.
 
 ## Wiring
 
@@ -47,6 +47,39 @@ At 115200 baud, look for clock sync, an MQTT subscription, a fresh sample, 28 pa
 With USB CDC enabled, the Neo drops log output when the transmit buffer fills so logging cannot hold up a panel refresh. To check this, leave USB connected and close the serial monitor. In Home Assistant, verify that **Last display refresh** advances after successive quarter-hour snapshots and **Display fault** stays off. Allow one more Wi-Fi check-in for the new refresh time to appear.
 
 If the upload verifies but serial shows `waiting for download`, release BOOT and press RESET once. After a manual bootloader entry, [USB Serial/JTAG can retain the download strap](https://docs.espressif.com/projects/esptool/en/latest/esp32s3/troubleshooting.html). A full reset with `esptool --chip esp32s3 --port COM28 --after watchdog-reset flash-id` also starts the installed firmware without rewriting flash.
+
+## Over-the-air updates
+
+1. Follow the [private release guide](../../tools/README.md) to create the signing key, local HTTPS identity and device header, then build and upload the first numbered release by USB. Use an authenticated TLS broker and the 8 MB default partition scheme. The release tool enables `HA_EINK_OTA=1` and sets `HA_EINK_BUILD`. Ordinary Arduino builds leave OTA disabled.
+2. Install the [Neo HA package](../../home-assistant/neo-ota.md) with the board's MQTT ID. Verify **Firmware build** and **OTA stage** on the existing Neo device before attempting an upgrade.
+3. Build a higher-numbered release, start the private HTTPS server and run **Queue Neo update** with that number in HA. The board checks at its usual 60- or 900-second interval. A waiting job can be canceled and expires after 24 hours. HA shows why an update is deferred.
+4. Once the signed metadata and power checks pass and the panel has rested 180 seconds, the board draws a temporary dashboard with a bottom line such as ` (3:07 PM): Update In Progress`. It uses synchronized Chicago time by default. Define `HA_EINK_OTA_TZ` as a POSIX time zone string in the private header to change it. The last HA sample, footer and chosen view are preserved during drawing.
+5. After successful hibernation and a verified history write, the Neo reconnects and writes the verified release to its inactive slot. The first boot must check in successfully within 90 seconds or the device attempts rollback. Keep the broker and Wi-Fi available. Check HA for the result. The normal screen returns on the next permitted refresh, which can be a few minutes later.
+
+### Battery minimum over serial
+
+**Battery updates are enabled at 3.600 V or higher by default.** The firmware compares the unrounded local reading, including under Wi-Fi load. Missing or unstable readings defer an update on battery. USB power detected on GPIO15 bypasses this OTA minimum. The existing low-battery screen hold at 3.4 V and recovery at 3.5 V still apply on both power sources.
+
+With OTA enabled, use the USB serial monitor at **115200 baud** with a newline or carriage return. The setting is local to this Neo and persists in NVS across sleep, resets and firmware updates. A full flash erase returns it to the default.
+
+| Command | Effect |
+| --- | --- |
+| `ota min` | Print the saved minimum in volts. |
+| `ota min 3.70` | Set 3.700 V. The accepted range is 3.500–4.200 V with one to three decimal places. |
+| `ota min default` | Restore 3.600 V. |
+| `r` | Request the existing MQTT replay. |
+
+Verify a changed value with `ota min` after reboot. Check the supply under load on the actual battery before relying on unattended updates. A battery above the minimum can still dip during a flash write.
+
+### Bench and recovery
+
+To test without writing an OTA image, compile the private USB sketch with `-DHA_EINK_OTA=1 -DHA_EINK_BUILD=1 -DHA_EINK_OTA_DRY_RUN=1` in `compiler.cpp.extra_flags`. Queue a real signed build greater than 1. This tests metadata, battery and display checks, then reports `failed` with reason `dry_run`. Install the normal bootstrap by USB before testing a real upgrade. Only installer builds can be signed by the release tool.
+
+For a failed attempt check the job's reason in HA. Fix the cause and queue a new job. A display fault requires a reset after correcting the hardware issue. If the Neo cannot check in, use a known-good USB build with the same partition layout. See the [implementation and bench checklist](../../home-assistant/feathers3-neo-ota-plan.md) for failure tests.
+
+### Offline checks
+
+Compile each of [neo-ota-policy.cpp](../../tests/neo-ota-policy.cpp), [neo-ota-transfer.cpp](../../tests/neo-ota-transfer.cpp) and [neo-ota-lifecycle.cpp](../../tests/neo-ota-lifecycle.cpp) as a C++17 host executable with assertions enabled and ArduinoJson 7's `src` on the include path. Repeat the lifecycle test with `-DHA_EINK_OTA_DRY_RUN=1` and with `-DHA_EINK_ALWAYS_AWAKE=1` at `-DHA_EINK_UPDATE_SECONDS=900`. The tests simulate the device, broker, panel and flash. Run the [HA tests](../../home-assistant/neo-ota.md#recovery-and-verification) and [release tests](../../tests/test_neo_ota_release.py) before building a release.
 
 ## Power
 

@@ -1,0 +1,234 @@
+# Home Assistant package for one Neo. Replace every eink-000000000000 with its MQTT ID.
+# Only the dispatch script may publish to the request topic.
+input_text:
+  neo_ota_active:
+    name: Neo OTA active record
+    max: 255
+  neo_ota_last_result:
+    name: Neo OTA last result
+    max: 255
+
+mqtt:
+  sensor:
+    - name: Neo OTA request
+      unique_id: neo_ota_request
+      default_entity_id: sensor.neo_ota_request
+      state_topic: eink/home/v1/eink-000000000000/ota/request
+      qos: 1
+      # A live zero-byte clear differs from no retained message at startup.
+      value_template: >-
+        {% set r = value_json | default({}) %}
+        {% if value == '' %}-
+        {% elif r is mapping and r.get('v') is integer and r.v == 1
+            and r.get('device') == 'eink-000000000000'
+            and r.get('board') == 'um_feathers3neo'
+            and r.get('job') is string and r.job | regex_match('^[a-zA-Z0-9_-]{1,32}$')
+            and r.get('build') is integer and 1 <= r.build <= 2147483647
+            and r.get('expires') is integer and 0 < r.expires <= 4294967295 %}
+          {{ r.job }}|{{ r.build }}|{{ r.expires }}
+        {% else %}invalid{% endif %}
+    - name: Neo OTA report
+      unique_id: neo_ota_report
+      default_entity_id: sensor.neo_ota_report
+      state_topic: eink/home/v1/eink-000000000000/ota/status
+      qos: 1
+      value_template: >-
+        {% set s = value_json | default({}) %}
+        {% if s is mapping and s.get('v') is integer and s.v == 1 and s.get('job') is string
+            and s.get('stage') in ['idle', 'deferred', 'starting', 'installing', 'confirmed', 'failed', 'rolled_back']
+            and s.get('running') is integer and s.get('build') is integer
+            and s.get('reason') is string and s.get('ts') is integer and value | length <= 255 %}
+          {{ value }}
+        {% else %}invalid{% endif %}
+
+template:
+  - sensor:
+      - name: Neo OTA queue
+        unique_id: neo_ota_queue
+        availability: "{{ not is_state('input_text.neo_ota_active', 'unavailable') }}"
+        state: "{{ states('input_text.neo_ota_active').split('|')[3] | default('idle') }}"
+        attributes:
+          job: "{{ states('input_text.neo_ota_active').split('|')[0] if '|' in states('input_text.neo_ota_active') else '' }}"
+          build: "{{ states('input_text.neo_ota_active').split('|')[1] | default(0) | int(0) }}"
+          expires: "{{ states('input_text.neo_ota_active').split('|')[2] | default(0) | int(0) }}"
+          reason: "{{ states('input_text.neo_ota_active').split('|')[4] | default('') }}"
+
+script:
+  queue_neo_update:
+    alias: Queue Neo update
+    description: Request a signed FeatherS3 Neo release at the next eligible check-in.
+    fields:
+      build:
+        name: Build number
+        required: true
+        selector:
+          number:
+            mode: box
+            min: 1
+            max: 2147483647
+            step: 1
+    sequence:
+      - action: script.neo_ota_dispatch
+        data:
+          operation: queue
+          build: "{{ build }}"
+
+  cancel_neo_update:
+    alias: Cancel Neo update
+    description: Withdraw the current waiting request before the Neo accepts it.
+    sequence:
+      - action: script.neo_ota_dispatch
+        data:
+          operation: cancel
+          expected: "{{ states('input_text.neo_ota_active').split('|')[0] }}"
+
+  neo_ota_dispatch:
+    alias: Neo OTA dispatch
+    description: Serialize queue changes and read current MQTT state inside the queue.
+    mode: queued
+    sequence:
+      - variables:
+          device: eink-000000000000
+          topic: "eink/home/v1/{{ device }}/ota/request"
+          request: "{{ states('sensor.neo_ota_request') }}"
+          active: "{{ states('input_text.neo_ota_active') }}"
+          last_job: "{{ states('input_text.neo_ota_last_result').split(' ')[0] }}"
+          report: "{{ states('sensor.neo_ota_report') | from_json({}) }}"
+          epoch: "{{ as_timestamp(utcnow()) | int }}"
+      - if: "{{ not device | regex_match('^eink-[a-f0-9]{12}$') or device == 'eink-' ~ '0' * 12 }}"
+        then:
+          - stop: Set the Neo MQTT ID in the package first.
+            error: true
+      - if: "{{ operation == 'queue' }}"
+        then:
+          - if: >-
+              {{ build is not number or build is boolean or build != build | int(0)
+                 or not 1 <= build <= 2147483647 }}
+            then:
+              - stop: Supply an integer build from 1 through 2147483647.
+                error: true
+          - if: "{{ request not in ['-', 'unknown'] or active not in ['', '-', 'unknown'] }}"
+            then:
+              - stop: Resolve the existing Neo request or MQTT connection first.
+                error: true
+          - variables:
+              job: "{{ 'n' ~ utcnow().strftime('%Y%m%d%H%M%S%f') }}"
+              expires: "{{ epoch + 86400 }}"
+              record: "{{ job }}|{{ build | int }}|{{ expires }}"
+          - action: mqtt.publish
+            data:
+              topic: "{{ topic }}"
+              qos: 1
+              retain: true
+              payload: >-
+                {{ {'v': 1, 'job': job, 'device': device, 'board': 'um_feathers3neo',
+                    'build': build | int, 'expires': expires} | to_json }}
+          - action: input_text.set_value
+            target:
+              entity_id: input_text.neo_ota_active
+            data:
+              value: "{{ record }}|queued|"
+          - wait_template: "{{ states('sensor.neo_ota_request') == record }}"
+            timeout: "00:00:05"
+          - if: "{{ not wait.completed }}"
+            then:
+              - stop: Request echo missing. Check MQTT permissions before retrying.
+                error: true
+          - stop: Request queued.
+
+      # On restart the two retained topics may arrive in either order. Never
+      # republish a request from an old helper or clear an unseen broker job.
+      - if: "{{ operation == 'cancel' and request.split('|') | length != 3 }}"
+        then:
+          - stop: No verified MQTT request to cancel. Check the queue and broker connection.
+            error: true
+      - if: >-
+          {{ '|' in active and (request == '-' or
+             (request == 'unknown' and (active.split('|')[0] == last_job or
+              epoch >= active.split('|')[2] | default(0) | int(0)))) }}
+        then:
+          - action: input_text.set_value
+            target:
+              entity_id: input_text.neo_ota_active
+            data:
+              value: "-"
+      - condition: template
+        value_template: "{{ request.split('|') | length == 3 }}"
+      - variables:
+          job: "{{ request.split('|')[0] }}"
+          build: "{{ request.split('|')[1] | int }}"
+          expires: "{{ request.split('|')[2] | int }}"
+          matches: "{{ report.get('job') == job and report.get('build') == build }}"
+          stage: "{{ report.stage if matches else 'queued' }}"
+          previous: "{{ active.split('|')[3] if active.startswith(request ~ '|') else '' }}"
+          reason: "{{ report.reason[:80] | replace('|', '/') if matches else '' }}"
+          terminal: >-
+            {{ stage in ['failed', 'rolled_back'] or
+               (stage == 'confirmed' and report.running == build) }}
+          cancel: "{{ operation == 'cancel' and expected | default('') == job }}"
+      - if: >-
+          {{ cancel and not terminal and
+             (stage in ['starting', 'installing'] or previous in ['starting', 'installing']) }}
+        then:
+          - stop: The Neo has already accepted this update.
+            error: true
+      # Save the result first. If HA exits before the clear, retained replay
+      # lets the same job finish cleanup without resurrecting it as queued.
+      - if: "{{ terminal or epoch >= expires or cancel or last_job == job }}"
+        then:
+          - if: "{{ last_job != job or terminal }}"
+            then:
+              - variables:
+                  result: "{{ stage if terminal else ('expired' if epoch >= expires else 'canceled') }}"
+              - action: input_text.set_value
+                target:
+                  entity_id: input_text.neo_ota_last_result
+                data:
+                  value: "{{ job }} {{ result }} build {{ build }} {{ reason }}"
+          - condition: template
+            value_template: "{{ states('sensor.neo_ota_request') == request }}"
+          - action: mqtt.publish
+            data:
+              topic: "{{ topic }}"
+              qos: 1
+              retain: true
+              payload: ""
+          - wait_template: "{{ is_state('sensor.neo_ota_request', '-') }}"
+            timeout: "00:00:05"
+            continue_on_timeout: false
+          - action: input_text.set_value
+            target:
+              entity_id: input_text.neo_ota_active
+            data:
+              value: "-"
+        else:
+          - condition: template
+            value_template: "{{ previous not in ['starting', 'installing'] or stage == 'installing' }}"
+          - variables:
+              progress: "{{ stage if stage in ['deferred', 'starting', 'installing'] else 'queued' }}"
+              updated: "{{ request }}|{{ progress }}|{{ reason }}"
+          - condition: template
+            value_template: "{{ active != updated }}"
+          - action: input_text.set_value
+            target:
+              entity_id: input_text.neo_ota_active
+            data:
+              value: "{{ updated }}"
+
+automation:
+  - id: neo_ota_reconcile
+    alias: Reconcile Neo OTA requests
+    mode: queued
+    triggers:
+      - trigger: state
+        entity_id:
+          - sensor.neo_ota_request
+          - sensor.neo_ota_report
+      - trigger: homeassistant
+        event: start
+      - trigger: time_pattern
+        minutes: "/1"
+    actions:
+      - action: script.neo_ota_dispatch
+        data:
+          operation: reconcile

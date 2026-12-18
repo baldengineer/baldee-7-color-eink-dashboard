@@ -8,6 +8,13 @@
 #define HA_EINK_ESP32 0
 #endif
 
+#ifndef HA_EINK_OTA
+#define HA_EINK_OTA 0
+#endif
+#if HA_EINK_OTA && !defined(ARDUINO_FEATHERS3NEO)
+#error "OTA is supported only on the UM FeatherS3 Neo"
+#endif
+
 // Bench settings. Change 60 to 900 for quarter-hour deployment.
 // These can also be set with compiler.cpp.extra_flags=-D...
 #ifndef HA_EINK_UPDATE_SECONDS

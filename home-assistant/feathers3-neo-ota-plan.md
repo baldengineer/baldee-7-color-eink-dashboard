@@ -1,6 +1,6 @@
 # FeatherS3 Neo OTA implementation plan
 
-Only the [FeatherS3 Neo](../firmware/FeatherS3Neo/README.md) will check for firmware updates. The first OTA-capable sketch needs one USB upload.
+Only the [FeatherS3 Neo](../firmware/FeatherS3Neo/README.md#over-the-air-updates) checks for firmware updates. The first OTA-capable sketch needs one USB upload. Use the [release tool](../tools/README.md) and [HA setup guide](neo-ota.md) to follow this plan.
 
 ## What the operator will see
 
@@ -48,9 +48,9 @@ Add a single [queued script](https://www.home-assistant.io/docs/automation/modes
 4. Fetch only the small signed metadata over [verified HTTPS](https://docs.espressif.com/projects/esp-idf/en/v5.5.5/esp32s3/api-reference/protocols/esp_http_client.html#https-request). Verify its signature, target, build and size against the inactive slot. Poll MQTT for cancellation or replacement and recheck eligibility before accepting.
 5. Save the job, previous view and phase in a separate, versioned NVS record. Publish `starting`, disconnect MQTT cleanly and shut down Wi-Fi for the panel cycle. Block deep sleep, unrelated redraws and normal reconnects until the attempt ends.
 
-#### Proposed power policy
+#### Power policy
 
-Start bench tests on USB. For battery operation, qualify a starting threshold of **3.8 V** under Wi-Fi load using the [Neo voltage reader](../firmware/HAeInk/HuzzahBattery.h). Measure the worst voltage dip during panel refresh, flash writes and reboot before enabling battery OTA. Defer on an unstable or unknown battery reading without USB. Check `VBUS_SENSE` directly for USB power, including in always-awake builds. Always respect the existing low-battery hold at 3.4 V and recovery at 3.5 V. Recheck power before drawing and again under Wi-Fi load before writing.
+Battery OTA starts at **3.6 V** by default, inclusive. Use the [serial controls](../firmware/FeatherS3Neo/README.md#battery-minimum-over-serial) to read or change it. Recheck the [unrounded voltage](../firmware/HAeInk/HuzzahBattery.h) before drawing and under Wi-Fi load before writing. Defer on an unstable or unknown reading without USB. Check `VBUS_SENSE` directly for USB power, including in always-awake builds. Respect the existing low-battery hold at 3.4 V and recovery at 3.5 V. Measure the worst voltage dip during panel refresh, flash writes and reboot on the bench.
 
 ### 4. Make the footer a prerequisite
 

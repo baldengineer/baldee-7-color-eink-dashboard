@@ -86,7 +86,21 @@ class DashboardState {
 
   uint32_t remainingMs(uint32_t nowMs) const {
     if (!pending()) return 0;
-    const bool manual = manualPending();
+    return restMs(nowMs, manualPending());
+  }
+
+  // A maintenance frame needs a full automatic rest even if there is no
+  // new snapshot, or a queued tap would qualify for the shorter interval.
+  uint32_t automaticRestMs(uint32_t nowMs) const { return restMs(nowMs, false); }
+
+  void restoreAfterUpdate(View desired) {
+    shown = view = desired;
+    automaticPending = true;
+    redrawRequested = false;
+  }
+
+ private:
+  uint32_t restMs(uint32_t nowMs, bool manual) const {
     const uint32_t guard = manual ? kManualGuardMs : kGuardMs;
     const uint32_t elapsed = nowMs - sleptMs;
     if (elapsed >= guard) return 0;
@@ -96,6 +110,7 @@ class DashboardState {
     return remaining > bootCreditMs ? remaining - bootCreditMs : 0;
   }
 
+ public:
   bool due(uint32_t nowMs) const {
     return (!low && nowMs - sleptMs >= kDayMs) ||
            (pending() && remainingMs(nowMs) == 0);

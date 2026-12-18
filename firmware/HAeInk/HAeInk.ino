@@ -233,6 +233,10 @@ bool publish(const char* topic, const char* payload, size_t size, bool retain) {
   return mqtt.endMessage() == 1;
 }
 
+#if HA_EINK_OTA
+#include "NeoOta.h"
+#endif
+
 bool openMqtt() {
   if (mqtt.connect(MQTT_HOST, MQTT_PORT)) return true;
   Serial.print(F("MQTT connect error="));
@@ -300,7 +304,8 @@ bool connectBroker() {
   mqtt.endWill();
   // Retained discovery survives intentional disconnects. Send it before
   // subscribing, so the decoder never shares the larger config buffer.
-  if (session.discoveryPending || sessionMs() - session.discoveredAt >= kDayMs) {
+  const bool discover = session.discoveryPending || sessionMs() - session.discoveredAt >= kDayMs;
+  if (discover) {
     if (!connectAndDiscover()) {
       Serial.println(F("MQTT discovery failed"));
       return false;
@@ -309,6 +314,9 @@ bool connectBroker() {
     session.discoveredAt = sessionMs();
   } else if (!openMqtt()) return false;
   waitingForClock = false;
+#if HA_EINK_OTA
+  if (!neoOta::subscribe(discover)) return false;
+#endif
   if (!subscribeSnapshot() ||
       !publish(diagnostics.availabilityTopic, "online", 6, true)) {
     Serial.println(F("MQTT subscription or availability failed"));
@@ -389,7 +397,12 @@ void setup() {
   mqtt.setUsernamePassword(MQTT_USER, MQTT_PASS);
   mqtt.setKeepAliveInterval(120000UL);
   mqtt.setConnectionTimeout(10000UL);
+#if HA_EINK_OTA
+  neoOta::begin(resumed);
+  mqtt.onMessage(neoOta::receive);
+#else
   mqtt.onMessage(receiveSnapshot);
+#endif
 }
 
 void serviceSensors(bool drawing) {
@@ -432,6 +445,8 @@ void serviceMovement() {
                       "Double tap: entries selected" : "Double tap: dashboard selected");
 }
 
+bool renderPanel(const char* updateFooter);
+
 void servicePanel(bool canStart) {
   const uint32_t now = sessionMs();
   const Screen previous = dashboardState.mode;
@@ -460,12 +475,18 @@ void servicePanel(bool canStart) {
   // A low reading can cancel a recovery or replace a short manual guard
   // with the automatic guard. Recheck before writing a frame marker.
   if (!dashboardState.due(sessionMs())) return;
+  renderPanel(nullptr);
+}
 
+bool renderPanel(const char* updateFooter) {
+  const uint32_t now = sessionMs();
   // All pages use the same local readings and Home Assistant sample.
   dashboardState.tick(sessionMs());
   const Screen mode = dashboardState.mode;
   const bool batteryLow = dashboardState.batteryLow();
-  if (batteryLow) Serial.println("View empty battery");
+  if (updateFooter && (batteryLow || diagnostics.fault || dashboardState.automaticRestMs(now))) return false;
+  if (updateFooter) Serial.println(updateFooter);
+  else if (batteryLow) Serial.println("View empty battery");
   else Serial.println(dashboardState.view == View::Entries ? "View entries" : "View dashboard");
   Serial.print("Frame ");
   Serial.print(mode == Screen::Fresh ? "FRESH" : mode == Screen::Stale ? "STALE" : "WAITING");
@@ -474,17 +495,18 @@ void servicePanel(bool canStart) {
   session.savedSleep = 0;
   if (!refreshHistory.startFrame()) {
     storageFault();
-    return;
+    return false;
   }
   if (!showFrame(dashboardState.sample, mode, dashboardState.view, climate,
-                 dashboardState.batteryVoltage, batteryLow)) {
+                 dashboardState.batteryVoltage, batteryLow, updateFooter)) {
     diagnostics.fault = true;
     diagnostics.pending = true;
     Serial.println(F("FAULT display stopped. Check BUSY, wiring and supply before reset."));
-    return;
+    return false;
   }
   const uint32_t slept = sessionMs();
   dashboardState.displayed(slept);
+  if (updateFooter) dashboardState.restoreAfterUpdate(dashboardState.view);
   const uint32_t completed = currentTime();
   diagnostics.refreshed(completed, display.epd2.refreshMs);
   const uint32_t bound = history::sleepBound(session.epoch, slept - session.syncedAt, session.queryMs);
@@ -499,6 +521,7 @@ void servicePanel(bool canStart) {
   Serial.print("Frame complete ms=");
   Serial.println(sessionMs() - now);
   reportMemory();
+  return saved && bound;
 }
 
 bool serviceDiagnostics() {
@@ -541,6 +564,9 @@ void networkFailure() {
   // Close even an incompletely opened socket. No MQTT DISCONNECT on a
   // failed session, so the broker can publish the offline will.
   network.stop();
+#if HA_EINK_OTA
+  neoOta::inbox = {};
+#endif
   stopRadio();
   session.discoveryPending = true;
   schedule.failure(sessionMs());
@@ -548,9 +574,27 @@ void networkFailure() {
   Serial.println(schedule.waitMs(sessionMs()));
 }
 
+#if HA_EINK_OTA
+// A one-off connection after a successful OTA screen. Don't subscribe or
+// dispatch another update while the installer owns the network.
+bool reconnectInstaller() {
+  radio::start(SECRET_SSID, SECRET_PASS);
+  const uint32_t start = millis();
+  while (!radio::ready()) {
+    if (millis() - start >= power::joinMs) return false;
+    delay(50);
+  }
+  return openMqtt();
+}
+#endif
+
 void serviceNetwork(bool hold, bool manualDue) {
   using power::Phase;
+#if HA_EINK_OTA
+  neoOta::serialInput();
+#else
   if (Serial.available() && Serial.read() == 'r') schedule.replay = true;
+#endif
   const uint32_t now = sessionMs();
   if (!schedule.canRun(now, hold, manualDue)) return;
 
@@ -612,10 +656,28 @@ void serviceNetwork(bool hold, bool manualDue) {
   if (!mqtt.connected()) return networkFailure();
   if (power::windowed && schedule.waitForSnapshot(sessionMs(), currentTime(),
                                                  dashboardState.sample.ts, manualDue)) return;
+#if HA_EINK_OTA
+  if (power::windowed && !manualDue && neoOta::inbox.waiting(sessionMs())) {
+    schedule.checkAgain(sessionMs());
+    return;
+  }
+#endif
   dashboardState.tick(sessionMs());
   if (!serviceDiagnostics()) return networkFailure();
+#if HA_EINK_OTA
+  switch (neoOta::check(renderPanel, reconnectInstaller)) {
+    case neoOta::Result::Lost: return networkFailure();
+    case neoOta::Result::Disconnected:
+      schedule.failure(sessionMs());  // report the terminal result on a short reconnect
+      return;
+    default: break;
+  }
+#endif
   schedule.success();  // both subscription and telemetry succeeded
   if (power::windowed) {
+#if HA_EINK_OTA
+    neoOta::inbox = {};
+#endif
     mqtt.stop();  // DISCONNECT suppresses the will during intentional sleep
     schedule.disconnect(sessionMs());
   } else {
@@ -637,14 +699,20 @@ void loop() {
   static uint32_t groupStart = 0;
   if (!wasActive && movement.active()) groupStart = now;
   const bool hold = movement.active() && now - groupStart < 1600;
-  const bool manualDue = !diagnostics.fault && dashboardState.manualPending() &&
-                         dashboardState.due(now);
+  bool manualDue = !diagnostics.fault && dashboardState.manualPending() && dashboardState.due(now);
+#if HA_EINK_OTA
+  // A tap cannot postpone the first authenticated check-in during a trial boot.
+  if (neoOta::verifying) manualDue = false;
+#endif
   currentTime();  // expire the sync even during long network outages
   diagnostics.tick(now, dashboardState.mode);
   if (!hold) serviceSensors(false);
   serviceNetwork(hold, manualDue);
   // Finish the short communication window before the long panel cycle.
-  const bool panelAllowed = schedule.offline() || !power::windowed;
+  bool panelAllowed = schedule.offline() || !power::windowed;
+#if HA_EINK_OTA
+  if (neoOta::verifying) panelAllowed = false;
+#endif
   servicePanel(!hold && panelAllowed);
 
   const uint32_t end = sessionMs();
@@ -665,6 +733,9 @@ void loop() {
 #if HA_EINK_ESP32
   const bool listen = movement.waitingForInterrupt();
   if (allowDeepSleep && processor.canSleep() &&
+#if HA_EINK_OTA
+      !neoOta::verifying &&
+#endif
       deepSleep::eligible(schedule, wait, movement.active(), feedback.active(),
                           WiFi.getMode() == WIFI_OFF)) {
     Serial.print("Deep sleep ms=");

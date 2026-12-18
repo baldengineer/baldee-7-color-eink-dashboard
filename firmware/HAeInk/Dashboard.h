@@ -304,9 +304,9 @@ inline void entryRow(Adafruit_GFX& c, const Snapshot& s, int y) {
   }
 }
 
-inline void statusGrid(Adafruit_GFX& c, const Snapshot& s) {
+inline void statusGrid(Adafruit_GFX& c, const Snapshot& s, const char* footer) {
   // Tighten the gaps only when HA supplies a footer message.
-  const bool hasFooter = s.footer[0] != 0;
+  const bool hasFooter = footer[0] != 0;
   entryRow(c, s, hasFooter ? 228 : 236);
   const int y = hasFooter ? 347 : 361;
   block(c, columnX[0], y, "Fridge", !strcmp(s.doors[3], "open") ? GxEPD_RED : GxEPD_BLACK);
@@ -315,7 +315,7 @@ inline void statusGrid(Adafruit_GFX& c, const Snapshot& s) {
   lightIcon(c, s.lights[0], columnX[1], y);
   block(c, columnX[2], y, "I Love Lamp");
   lightIcon(c, s.lights[1], columnX[2], y);
-  if (hasFooter) label(c, bold, s.footer, 300, 439, GxEPD_WHITE, Align::Center, 570);
+  if (hasFooter) label(c, bold, footer, 300, 439, GxEPD_WHITE, Align::Center, 570);
 }
 
 inline void climatePanel(Adafruit_GFX& c, const FrameClimate& local) {
@@ -399,20 +399,24 @@ inline void drawEmptyBattery(Adafruit_GFX& canvas) {
 // Each page uses the same snapshot. Never read the clock, MQTT or live
 // sensors during a frame.
 inline void drawDashboard(Adafruit_GFX& canvas, const Snapshot& sample, Screen mode,
-                          View view, const FrameClimate& climate, float batteryVoltage = NAN) {
+                          View view, const FrameClimate& climate, float batteryVoltage = NAN,
+                          const char* updateFooter = nullptr) {
   canvas.fillScreen(GxEPD_BLACK);
   dashboard::header(canvas, sample, mode, climate.degreesC(), batteryVoltage);
-  if (view == View::Entries) {
+  if (!updateFooter && view == View::Entries) {
     dashboard::entryView(canvas, sample, mode, climate);
     return;
   }
+  if (updateFooter && mode != Screen::Fresh)
+    dashboard::label(canvas, dashboard::bold, updateFooter, 300, 439, GxEPD_WHITE,
+                     dashboard::Align::Center, 570);
   if (mode == Screen::Waiting) {
     dashboard::label(canvas, dashboard::large, "WAITING FOR DATA", 300, 222, GxEPD_WHITE);
     dashboard::label(canvas, dashboard::body, "No verified Home Assistant sample", 300, 267, GxEPD_WHITE);
     return;
   }
   dashboard::weather(canvas, sample, mode);
-  if (mode == Screen::Fresh) dashboard::statusGrid(canvas, sample);
+  if (mode == Screen::Fresh) dashboard::statusGrid(canvas, sample, updateFooter ? updateFooter : sample.footer);
   else dashboard::label(canvas, dashboard::large, "Check Home Assistant", 300, 331, GxEPD_RED);
 }
 
