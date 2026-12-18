@@ -29,7 +29,7 @@ The display ignores single taps and sequences of four or more taps.
 
    With USB disconnected, daisy-chain [Modulino Thermo](https://docs.arduino.cc/resources/datasheets/ABX00103-datasheet.pdf) and [Modulino Movement](https://docs.arduino.cc/tutorials/modulino-movement/how-movement/) from the Uno's 3.3 V Qwiic connector (`Wire1`). Leave Thermo's address jumper at its factory setting. Mount Movement firmly to the frame and position Thermo where room air can circulate away from the Uno's heat. Either module works independently. The sketch uses the board's Wire library directly.
 
-2. **Prepare the Arduino environment.** Install the Arduino UNO R4 Boards package and the GxEPD2, Adafruit GFX, Adafruit BusIO, ArduinoMqttClient, and ArduinoJson 7 libraries.
+2. **Prepare the Arduino environment.** Install the Arduino UNO R4 Boards package and the GxEPD2, Adafruit GFX, Adafruit BusIO, ArduinoMqttClient, and ArduinoJson 7 libraries. The board package includes `Arduino_LED_Matrix`. Both the dashboard and the standalone display test use the [last 2 KiB of data flash](#refresh-history) exclusively. Check for other uses of that space before uploading.
 3. **Configure Home Assistant.** Connect the MQTT integration to your broker. Paste [the snapshot automation](home-assistant/eink-snapshot.yaml) into the YAML editor for a single automation. Replace both occurrences of `weather.home` and the sensor, lock and light switch entity IDs with yours. Plants uses `sensor.trisensor_illuminance` from the kitchen TriSensor. The icon shows on at 3,000 lux or above, off below that, and `?` if unavailable. Adjust the cutoff for your sensor placement. Keep the JSON keys used by [the decoder](firmware/HAeInk/Decode.h) unchanged. To rename rooms or entries on screen, edit [Dashboard.h](firmware/HAeInk/Dashboard.h). Save the automation and run its actions once to publish the first snapshot.
 4. **Configure the Uno.** Copy the entire [HAeInk sketch folder](firmware/HAeInk) to a private location outside the repository and any synced folders. Create `arduino_secrets.h` beside `HAeInk.ino` in that copy. Use the example below and adjust the port and TLS setting for your broker. Keep the header and compiled firmware private.
 
@@ -75,6 +75,18 @@ Multiple requests share one redraw with the latest data. Switching back to the d
 
 At 115200 baud, look for `Modulino Thermo ready`, `Modulino Movement ready`, and a selection or refresh message after a recognized gesture. Missing modules are retried automatically. For a rigid or heavily damped frame, adjust `threshold` in [Movement.h](firmware/HAeInk/Movement.h) in single steps. A lower value detects lighter knocks.
 
+### Refresh history
+
+The Uno reserves data flash addresses `0x40101800` through `0x40101FFF` (EEPROM offsets 6144–8191). Before drawing, it writes a start marker in one block. After a successful frame with a valid clock, it saves an upper bound on the UTC sleep time in Unix seconds and a CRC in the other block. Only the newest matching pair counts.
+
+Before drawing while connected, the Uno tries to update a clock reading older than three minutes. The saved time allows for the full NTP query duration, whole-second rounding, up to 2% oscillator error and up to one second of server error per sync. An older sync can mean a longer wait after reset. For example, after 60 seconds off and another 20 seconds getting connected, a tap can redraw immediately. An automatic redraw waits about 100 more seconds plus the clock margin.
+
+An interrupted frame, missing time or invalid record makes the next boot use the full waits of 30 and 180 seconds. Once the first frame finishes, both waits use the Uno's elapsed time.
+
+The two blocks hold 128 paired records. At 96 frames a day, each block normally sees about **274 erases per year** (96 × 365 ÷ 128). Manual redraws and interrupted attempts add wear. The [Renesas RA4M1 datasheet, section 2.15.2](https://www.renesas.com/en/document/dst/ra4m1-group-datasheet#page=113) specifies 100,000 erase cycles per block.
+
+The supplied display test erases the timestamp block once before drawing and keeps its three-minute waits. An unrelated sketch can leave an obsolete timestamp if it drives the same panel. After using such a sketch, leave the panel asleep for three minutes before restarting the dashboard. Erasing data flash during an upload also clears the history.
+
 ## Home Assistant diagnostics
 
 With MQTT discovery enabled on the default `homeassistant` prefix, open **Settings → Devices & services → MQTT → Devices → eInk Dashboard**. The Uno registers **Frame temperature** and **Frame humidity** as measurements on the same device as the eight diagnostics below. The measurements update about once a minute and are unknown when Thermo is unavailable. No extra YAML or changes to the snapshot automation are needed.
@@ -88,7 +100,7 @@ With MQTT discovery enabled on the default `homeassistant` prefix, open **Settin
 | Last display refresh | Time the most recent successful frame finished since boot, shown in local time |
 | Refresh duration | Milliseconds spent in the panel refresh step of that frame, excluding drawing and sleep |
 | Data stale | Problem when the snapshot reaches 35 minutes old or no verified sample has arrived for 35 minutes after boot |
-| Display fault | Problem when the display driver detects a failure. Panel writes stop until reset, while diagnostics continue. |
+| Display fault | Problem when the display driver detects a failure or the Uno cannot safely mark the start of a frame in flash. Panel writes stop until reset, while diagnostics continue. |
 
 The refresh readings start as unknown. The timestamp requires a synchronized clock. Data stale starts as unknown until the Uno can assess a snapshot or the 35-minute limit passes. A successful refresh can show a stale or waiting screen, so check both the timestamp and Data stale.
 
@@ -110,7 +122,9 @@ The Uno disconnects gracefully for intentional sleep. Home Assistant marks the e
 | [MQTT test](firmware/MqttTest/MqttTest.ino) | Retained and live snapshots over serial without refreshing the panel |
 | [Dashboard](firmware/HAeInk/HAeInk.ino) | A fresh snapshot followed by 28 pages, a full refresh, and a sleep command |
 | [Diagnostics test](tests/diagnostics.cpp) | Compile on a computer with C++17 and ArduinoJson 7's `src` include path to check discovery, startup, refresh, faults and timer rollover |
-| [Modulino test](tests/modulino.cpp) | Compile with C++17 to check Thermo decoding, gesture timing, view selection, refresh limits, and temperature history |
+| [Modulino test](tests/modulino.cpp) | Compile with C++17 to check Thermo decoding, gesture timing, view selection, both refresh limits, reset recovery and temperature history |
+| [Refresh history test](tests/refresh-history.cpp) | Check recovery from interrupted writes and invalid timestamps with simulated flash |
+| [Tap feedback test](tests/tap-feedback.cpp) | Check both blink patterns, interruption by a second gesture, timer rollover and automatic clearing with a simulated LED matrix |
 
 ## License
 
