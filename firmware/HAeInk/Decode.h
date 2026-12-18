@@ -37,7 +37,7 @@ inline bool readSettings(JsonVariantConst ui, TileSettings& out) {
     {"today", Tile::Today}, {"tomorrow", Tile::Tomorrow}, {"sun", Tile::Sun},
     {"precip", Tile::Precip}, {"garage", Tile::Garage}, {"trend", Tile::Trend},
     {"kitchen", Tile::Kitchen}, {"lab", Tile::Lab}, {"plants", Tile::Plants},
-    {"wash", Tile::Wash}, {"blank", Tile::Blank}
+    {"wash", Tile::Wash}, {"blank", Tile::Blank}, {"date", Tile::Date}
   };
   for (int i = 0; i < 6; ++i) {
     char code[9];
@@ -179,13 +179,14 @@ inline bool decodeSnapshot(const uint8_t* payload, size_t length, Snapshot& out)
   // Future event codes fall back to the weekday initial on older firmware.
   const auto week = data["week"];
   const auto weekday = data["weekday"];
-  out.week[0] = out.shortDate[0] = 0;
+  out.shortDate[0] = 0;
+  if (!data["short_date"].isNull() && !readText(data["short_date"], out.shortDate)) return false;
+  out.week[0] = 0;
   out.weekday = 0;
   if (!week.isNull() || !weekday.isNull()) {
     if (!readText(week, out.week, false) || strlen(out.week) != 7 ||
         !weekday.is<uint8_t>() || weekday.as<uint8_t>() > 6) return false;
     out.weekday = weekday.as<uint8_t>();
-    if (!data["short_date"].isNull() && !readText(data["short_date"], out.shortDate)) return false;
   }
   return readText(data["date"], out.date, false) && readText(data["time"], out.time, false) &&
          readText(weather["condition"], out.condition) && reading(weather["temp_f"], out.outdoor, out.ui) &&

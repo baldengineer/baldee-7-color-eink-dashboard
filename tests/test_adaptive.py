@@ -173,7 +173,7 @@ class AdaptiveTest(unittest.TestCase):
         ]}}
         ui = self.sample()
         self.assertEqual(ui, {
-            "t": ["tomorrow", "precip", "trend", "wash", "plants", "lab"],
+            "t": ["date", "precip", "trend", "wash", "plants", "lab"],
             "sun": "7:13 AM", "rise": True, "p": "6-9 PM", "snow": True,
             "w": "6:40 PM", "done": False, "m": 310, "g": 480, "hours": 6,
             "f": False, "step": 1, "alt": "climate",
@@ -182,6 +182,7 @@ class AdaptiveTest(unittest.TestCase):
         self.assertEqual(self.packet["weather"]["today"], [39.2, 23])
         self.assertEqual(self.packet["week"], "..T.R..")
         self.assertEqual(self.packet["footer"], "Low battery TriSensor 14%")
+        self.assertIn("1. Date - default", self.preview)
         self.assertIn("2. Snow - 75%", self.preview)
         self.assertIn("4. Dishwasher - running", self.preview)
 
@@ -190,7 +191,7 @@ class AdaptiveTest(unittest.TestCase):
         self.attrs.clear()
         self.responses = {"hourly": None, "daily": {}}
         ui = self.sample()
-        self.assertEqual(ui["t"], ["today", "sun", "garage", "kitchen", "plants", "lab"])
+        self.assertEqual(ui["t"], ["date", "sun", "garage", "kitchen", "plants", "lab"])
         self.assertTrue(all(ui[k] is None for k in ["sun", "p", "w", "m"]))
         self.assertIsNone(self.packet["footer"])
         self.assertEqual(self.packet["rooms"]["kitchen"], [None, None])
@@ -229,11 +230,16 @@ class AdaptiveTest(unittest.TestCase):
         self.assertIsNone(self.sample()["p"])
 
     def test_next_day_and_sunrise(self):
+        self.states["input_select.eink_slot_1"] = "Date"
+        self.states["input_select.eink_slot_2"] = "Forecast"
         self.now = self.now.replace(hour=23)
         self.hourly(("2026-12-19T01:00:00-06:00", "rainy", 85))
-        self.assertEqual(self.sample()["p"], "Sat 1-2AM")
+        self.assertEqual(self.sample()["t"][:2], ["date", "tomorrow"])
+        self.assertEqual(self.packet["short_date"], "Dec 18")
+        self.assertEqual(self.packet["ui"]["p"], "Sat 1-2AM")
         self.now += timedelta(hours=1)
-        self.assertEqual(self.sample()["t"][0], "today")
+        self.assertEqual(self.sample()["t"][:2], ["date", "today"])
+        self.assertEqual(self.packet["short_date"], "Dec 19")
         self.assertEqual(self.packet["ui"]["p"], "1-2 AM")
         self.states["sun.sun"] = "above_horizon"
         self.assertEqual(self.sample()["sun"], "4:21 PM")

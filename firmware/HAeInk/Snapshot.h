@@ -9,7 +9,7 @@ constexpr uint32_t kEarliestEpoch = 1704067200UL;  // 2024-01-01 UTC
 constexpr unsigned kMaxPayload = 1024;
 
 enum class Tile : uint8_t {
-  Blank, Today, Tomorrow, Sun, Precip, Garage, Trend, Kitchen, Lab, Plants, Wash
+  Blank, Today, Tomorrow, Sun, Precip, Garage, Trend, Kitchen, Lab, Plants, Wash, Date
 };
 
 struct TileSettings {
@@ -45,7 +45,7 @@ struct Snapshot {
   char footer[48];         // optional main dashboard message from Home Assistant
   char week[8];            // Sunday first: . ordinary, T trash, R recycling, B both
   uint8_t weekday;         // HA's local day, 0 = Sunday, valid when week is set
-  char shortDate[9];       // optional compact date beside the weekday boxes
+  char shortDate[9];       // local month and day for the Date tile
   bool paused;             // retained hold command; only ts is meaningful
   TileSettings ui;
   int16_t garageCentiF;     // unformatted measurement for unit-independent history

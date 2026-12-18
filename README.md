@@ -1,6 +1,6 @@
 # BaldEE 7-Color eInk Dashboard
 
-The 5.65-inch Waveshare seven-color display shows Home Assistant data. A weather icon and the outdoor and garage temperatures sit above six configurable tiles. The [adaptive dashboard](home-assistant/adaptive-dashboard.md) starts with the daily forecast, next sun event, garage humidity, kitchen, plant light and lab. Weather, appliance and battery rules can change what appears. Optional Modulino sensors add local temperature and humidity, a temperature graph, and knock controls for switching views and refreshing.
+The 5.65-inch Waveshare seven-color display shows Home Assistant data. A weather icon and the outdoor and garage temperatures sit above six configurable tiles. The [adaptive dashboard](home-assistant/adaptive-dashboard.md) starts with today's date, next sun event, garage humidity, kitchen, plant light and lab. Weather, appliance and battery rules can change what appears. Optional Modulino sensors add local temperature and humidity, a temperature graph, and knock controls for switching views and refreshing.
 
 For the 3.3 V boards, follow the wiring and build guide for the [Unexpected Maker FeatherS3 Neo](firmware/FeatherS3Neo/README.md), [Adafruit HUZZAH ESP8266 Feather or breakout](HUZZAH8266.md), or [original Adafruit HUZZAH32](HUZZAH32.md). All use the same Home Assistant snapshot. The instructions below cover the Uno.
 
@@ -53,9 +53,9 @@ The display ignores single taps and sequences of four or more taps.
 
 **After a long power outage, the first verified snapshot can draw immediately.** The Uno uses network time and the saved panel sleep time to work out how much of the refresh interval remains. Without reliable timing, the waits start at boot. If no verified snapshot arrives, the previous image stays visible for three minutes before the automatic warning, unless you request an earlier redraw by tapping. A full update took about 19 seconds on the bench.
 
-Both views use a black background with white badges. The top bar shows Sunday through Saturday, with a yellow underline below today. The [Home Assistant snapshot](home-assistant/README.md) supplies the next seven days of pickups. Bin icons replace the weekday letters on a black tile for trash or a blue tile for recycling. A split box means both. Older snapshots still show the full date.
+Both views use a black background with white badges. The top bar shows Sunday through Saturday, with a yellow underline below today. The [Home Assistant snapshot](home-assistant/README.md) supplies the next seven days of pickups. Bin icons replace the weekday letters on a black tile for trash or a blue tile for recycling. A split box means both.
 
-The date and local Thermo reading sit beside the weekday boxes. The small circle fills clockwise from the top by one sixtieth for each minute past the hour in the Home Assistant snapshot. It is empty on the hour, a quarter full at :15 and half full at :30.
+The **Date** tile shows the local month and day, such as **Dec 18**. The frame temperature and battery voltage share the same font size beside the weekday boxes. The small circle fills clockwise from the top by one sixtieth for each minute past the hour in the Home Assistant snapshot. It is empty on the hour, a quarter full at :15 and half full at :30.
 
 On the **HUZZAH32 and FeatherS3 Neo**, battery voltage appears in white above 3.50 V and red at or below it. At **3.40 V or lower**, the next permitted automatic refresh draws a single empty battery. The display ignores taps, new snapshots and daily redraws until a reading reaches **3.50 V or higher**. It then redraws with the latest data. Both automatic transitions respect the 180-second panel rest interval. A completed battery frame is remembered across resets.
 

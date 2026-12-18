@@ -79,37 +79,46 @@ inline void weekRow(Adafruit_GFX& c, const Snapshot& s) {
     }
     if (i == s.weekday) c.fillRoundRect(x, 49, 38, 4, 2, GxEPD_YELLOW);
   }
-  label(c, small, s.shortDate, 349, 33, GxEPD_WHITE, Align::Center, 72);
 }
 
 inline void header(Adafruit_GFX& c, const Snapshot& s, Screen mode, int16_t localQuarters,
                    float batteryVoltage) {
-  const bool waiting = mode == Screen::Waiting;
-  const bool stale = mode == Screen::Stale;
   if (mode == Screen::Fresh && s.week[0]) weekRow(c, s);
-  else label(c, bold, waiting ? "Waiting for data" : s.date, 15, 36, GxEPD_WHITE, Align::Left, 358);
+  else if (mode == Screen::Waiting)
+    label(c, bold, "Waiting for data", 15, 36, GxEPD_WHITE, Align::Left);
+  else if (mode == Screen::Stale)
+    label(c, bold, "STALE", 15, 36, GxEPD_RED, Align::Left);
+
+  // Two equal cells between the pickup strip and minute pie. Keep both
+  // readings on one baseline and shrink them together for wide values.
   const TemperatureLabel value(localQuarters);
   const int extra = value.fraction ? 10 : 0;
-  const bool compact = s.ui.enabled && measure(c, bold, value.whole).w + extra > 42;
-  const auto& font = compact ? small : bold;
-  const int digits = measure(c, font, value.whole).w;
-  const int left = (s.ui.enabled ? 419 : 413) - (digits + extra + (s.ui.enabled ? 24 : 9)) / 2;
-  label(c, font, value.whole, left, compact ? 34 : 36, GxEPD_WHITE, Align::Left);
-  if (value.fraction) fraction(c, value.fraction, left + digits + 5, 28, nullptr, GxEPD_WHITE);
-  const int degree = left + digits + extra + 5;
-  c.drawCircle(degree, 22, 3, GxEPD_WHITE);
-  c.drawCircle(degree, 22, 2, GxEPD_WHITE);
-  if (s.ui.enabled)
-    label(c, small, s.ui.fahrenheit ? "F" : "C", degree + 6, 35, GxEPD_WHITE, Align::Left);
+  const char* unit = s.ui.fahrenheit ? "F" : "C";
+  auto temperatureWidth = [&](const GFXfont& font) {
+    return measure(c, font, value.whole).w + extra + 12 +
+           (s.ui.enabled ? measure(c, font, unit).w : 0);
+  };
   char battery[8];
-  if (batteryLabel(batteryVoltage, battery)) {
+  const bool hasBattery = batteryLabel(batteryVoltage, battery);
+  const bool compact = temperatureWidth(large) > 106 ||
+                       (hasBattery && measure(c, large, battery).w > 106);
+  const auto& font = compact ? bold : large;
+  const int half = measure(c, font, "0").h / 2;
+  const int baseline = 27 + half;
+  const int left = 363 - temperatureWidth(font) / 2;
+  const int digits = measure(c, font, value.whole).w;
+  label(c, font, value.whole, left, baseline, GxEPD_WHITE, Align::Left);
+  if (value.fraction) fraction(c, value.fraction, left + digits + 5, 27, nullptr, GxEPD_WHITE);
+  const int degree = left + digits + extra + 5;
+  c.drawCircle(degree, 31 - half, 4, GxEPD_WHITE);
+  c.drawCircle(degree, 31 - half, 3, GxEPD_WHITE);
+  if (s.ui.enabled) label(c, font, unit, degree + 7, baseline, GxEPD_WHITE, Align::Left);
+  if (hasBattery) {
     const uint16_t ink = batteryVoltage <= 3.5f ? GxEPD_RED : GxEPD_WHITE;
-    if (s.ui.enabled) label(c, small, battery, 521, 34, ink, Align::Right, 63);
-    else label(c, bold, battery, 517, 36, ink, Align::Right, 75);
+    label(c, font, battery, 480, baseline, ink);
   }
   const int minute = snapshotMinute(s, mode);
-  if (stale) label(c, small, "STALE", 585, 34, GxEPD_RED, Align::Right);
-  else if (minute >= 0) minutePie(c, minute);
+  if (minute >= 0) minutePie(c, minute);
 }
 
 // Share a column with the degree sign so the fraction never shrinks the

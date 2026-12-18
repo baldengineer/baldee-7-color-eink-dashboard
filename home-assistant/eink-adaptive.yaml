@@ -237,8 +237,8 @@ actions:
         {% endif %}
 
         {# Each override follows the chosen content, independent of its position. #}
-        {% set defaults = ['Forecast', 'Sun', 'Garage', 'Kitchen', 'Plants', 'Lab'] %}
-        {% set codes = {'Forecast':'today','Today':'today','Tomorrow':'tomorrow','Sun':'sun',
+        {% set defaults = ['Date', 'Sun', 'Garage', 'Kitchen', 'Plants', 'Lab'] %}
+        {% set codes = {'Date':'date','Forecast':'today','Today':'today','Tomorrow':'tomorrow','Sun':'sun',
                         'Garage':'garage','Garage graph':'trend','Kitchen':'kitchen','Plants':'plants',
                         'Lab':'lab','Precipitation':'precip','Dishwasher':'wash','Blank':'blank'} %}
         {% set test_until = state_attr('input_datetime.eink_test_until', 'timestamp') | int(0) %}

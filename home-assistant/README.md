@@ -82,7 +82,7 @@ within the existing 1024-byte v1 payload. For example, `"..T.R.."` with
 | --- | --- |
 | `week` | Seven printable ASCII characters, Sunday first. `.` shows the initial, `T` a white can on black, `R` a white bin on blue, and `B` both icons in a split box. |
 | `weekday` | Integer from 0 (Sunday) through 6 (Saturday). Send together with `week`. |
-| `short_date` | Compact date beside the boxes, up to eight printable ASCII characters. |
+| `short_date` | Local month and day for the Date tile, such as `Dec 18`, up to eight printable ASCII characters. |
 | `footer` | Optional message, up to 47 printable ASCII characters. Missing, empty or null leaves the footer hidden. |
 
 The full `date` remains available for older firmware.

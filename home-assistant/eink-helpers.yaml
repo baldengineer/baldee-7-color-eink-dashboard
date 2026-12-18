@@ -3,8 +3,8 @@
 # Set default values once after creation. Do not set an HA "initial" value.
 input_select:
   slot_1:
-    options: &tiles [Forecast, Sun, Garage, Kitchen, Plants, Lab, Today, Tomorrow, Precipitation, Garage graph, Dishwasher, Blank]
-    default: Forecast
+    options: &tiles [Date, Forecast, Sun, Garage, Kitchen, Plants, Lab, Today, Tomorrow, Precipitation, Garage graph, Dishwasher, Blank]
+    default: Date
   slot_2: {options: *tiles, default: Sun}
   slot_3: {options: *tiles, default: Garage}
   slot_4: {options: *tiles, default: Kitchen}

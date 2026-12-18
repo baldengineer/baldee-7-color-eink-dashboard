@@ -1,6 +1,6 @@
 # Configure the eInk frame
 
-Open **eInk → Settings** in Home Assistant. The left side of the physical middle row is slot 1. Read across to slot 3, then across the bottom row from 4 to 6. The date, pickup strip, weather icon, Chicago temperature and garage temperature stay in place.
+Open **eInk → Settings** in Home Assistant. The left side of the physical middle row is slot 1. Read across to slot 3, then across the bottom row from 4 to 6. The pickup strip, weather icon, Chicago temperature and garage temperature stay in place.
 
 1. Choose a tile for each slot. Its **Rules** switch follows that position. Select **Today** or **Tomorrow** for a fixed forecast.
 2. Open **Rules** to choose the conditions, history length and monitored batteries. Changes persist across Home Assistant restarts.
@@ -12,6 +12,7 @@ Open **eInk → Settings** in Home Assistant. The left side of the physical midd
 
 | Selection | Behavior with rules enabled |
 | --- | --- |
+| Date | The default for slot 1 shows the local month and day, such as **Dec 18**, above **Today**. It follows the snapshot date even after sunset. |
 | Forecast | Today's high and low change to tomorrow's after sunset. At local midnight the forecast returns to today. |
 | Sun | The next sunrise or sunset yields to the first qualifying hourly rain or snow window. Times are local. A following day's window includes the weekday. |
 | Garage | Humidity gives way to the graph at or below the entry temperature. It returns at the upper threshold. Set the return threshold higher than the entry threshold. |
@@ -28,6 +29,10 @@ The minimum precipitation chance applies to forecasts with a numeric percentage.
 The footer shows the lowest monitored battery at or below the low threshold and a count of additional warnings. The critical threshold is capped at the low threshold. Missing readings are skipped. This footer is separate from the frame's own battery protection. An OTA update takes precedence.
 
 The normal publication interval is 15 minutes. The selectable 5, 10, 15 and 30 minute intervals align to the clock. They do not change Wi-Fi polling or the 35-minute stale limit. At 30 minutes, a missed update can trip the stale warning. Turning off **Pause while away** permits publication even without a location fix. The double-tap selection controls the alternate Climate or Forecast view.
+
+## Upgrade an existing adaptive display
+
+Update the firmware on adaptive displays before selecting **Date**. Earlier adaptive firmware rejects snapshots with an unrecognized tile code. Update the [publisher](eink-adaptive.yaml), add **Date** to the six slot dropdowns and the test tile dropdown, then select **Date** for slot 1 and press **Publish now**. The double-tap **Forecast** view still shows both days' highs and lows.
 
 ## Install on another system
 

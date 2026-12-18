@@ -171,6 +171,10 @@ inline void adaptiveTile(Adafruit_GFX& c, int x, int y, Tile tile, const Snapsho
                          const GarageHistory* history) {
   const auto& ui = s.ui;
   switch (tile) {
+    case Tile::Date:
+      block(c, x, y, "Today");
+      tileValue(c, x, y, s.shortDate);
+      break;
     case Tile::Today:    forecastTile(c, x, y, s.forecast[0], false); break;
     case Tile::Tomorrow: forecastTile(c, x, y, s.forecast[1], true); break;
     case Tile::Kitchen:  roomTile(c, x, y, s.rooms[0], "Kitchen"); break;

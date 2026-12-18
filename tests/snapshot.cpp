@@ -29,6 +29,11 @@ static void testAdaptive(JsonDocument data) {
   assert(s.garageCentiF == 6500 && s.outdoor == 89);
 
   JsonObject settings = data["ui"];
+  settings["t"][0] = "date";
+  data["short_date"] = "Dec 18";
+  assert(decode() && s.ui.tiles[0] == Tile::Date && !strcmp(s.shortDate, "Dec 18"));
+  settings["t"][0] = "today";
+  assert(decode() && s.ui.tiles[0] == Tile::Today);
   for (auto key : {"t", "sun", "p", "w", "m", "rise", "snow", "done", "f",
                    "hours", "step", "g", "alt"}) {
     settings.remove(key);
@@ -279,6 +284,7 @@ int main() {
   data.remove("week");
   assert(!decode());
   data.remove("weekday");
+  assert(decode() && !sample.week[0] && !strcmp(sample.shortDate, "Jan 15"));
   data.remove("short_date");
   assert(decode() && !sample.week[0] && !sample.shortDate[0]);
 
