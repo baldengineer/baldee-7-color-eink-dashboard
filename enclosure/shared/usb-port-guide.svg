@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+     width="816" height="390" viewBox="0 0 816 390" role="img" aria-labelledby="title desc">
+  <title id="title">Identify the lid in the slicer</title>
+  <desc id="desc">Look down into the face-down frame with the USB notch at the bottom.
+    The FeatherS3 Neo USB-C notch is centered 40 mm from the right edge.
+    The Uno R4 WiFi Micro-B notch is centered 58 mm from the left edge.</desc>
+  <defs>
+    <!-- Inside of the frame, 2 drawing units per millimetre. -->
+    <g id="frame">
+      <rect width="344" height="268" rx="18" fill="#274957"/>
+      <rect x="5" y="5" width="334" height="258" rx="13" fill="#d5e3e4"/>
+      <rect x="54" y="45" width="236" height="178" rx="2" fill="#fff" stroke="#65818a" stroke-width="2"/>
+      <g fill="#fff" stroke="#476773">
+        <g stroke-width="5">
+          <circle cx="14" cy="16" r="5.5"/><circle cx="330" cy="16" r="5.5"/>
+          <circle cx="14" cy="252" r="5.5"/><circle cx="330" cy="252" r="5.5"/>
+        </g>
+        <g stroke-width="3">
+          <circle cx="38.5" cy="43" r="4"/><circle cx="305.5" cy="43" r="4"/>
+          <circle cx="38.5" cy="234" r="4"/><circle cx="305.5" cy="234" r="4"/>
+        </g>
+      </g>
+    </g>
+    <g id="center">
+      <path d="M-9 237 H9 L0 251 Z" fill="#ae4108"/>
+      <path d="M0 272 V312" stroke="#ae4108" stroke-width="1.5" stroke-dasharray="5 3"/>
+    </g>
+  </defs>
+  <rect width="816" height="390" fill="#fff"/>
+  <g font-family="Arial, Helvetica, sans-serif" text-anchor="middle" fill="#142d38">
+    <text x="408" y="33" font-size="20"><tspan font-weight="bold">Slicer view</tspan> · Lids face down with the USB notches at the bottom</text>
+    <g transform="translate(40 56)">
+      <use xlink:href="#frame"/>
+      <text x="172" y="125" font-size="27" font-weight="bold">FeatherS3 Neo</text>
+      <text x="172" y="159" font-size="21" fill="#ae4108">USB-C on the right</text>
+      <rect x="246" y="260" width="36" height="8" fill="#e15c17"/>
+      <use xlink:href="#center" x="264"/>
+      <path d="M264 287 H344 M344 268 V293" fill="none" stroke="#142d38" stroke-width="1.5"/>
+      <path d="M264 287 l8 -4 v8 Z M344 287 l-8 -4 v8 Z"/>
+      <text x="304" y="312" font-size="19" font-weight="bold">40 mm</text>
+    </g>
+    <g transform="translate(432 56)">
+      <use xlink:href="#frame"/>
+      <text x="172" y="125" font-size="27" font-weight="bold">Uno R4 WiFi</text>
+      <text x="172" y="159" font-size="21" fill="#ae4108">Micro-B on the left</text>
+      <rect x="100" y="260" width="32" height="8" fill="#e15c17"/>
+      <use xlink:href="#center" x="116"/>
+      <path d="M116 287 H0 M0 268 V293" fill="none" stroke="#142d38" stroke-width="1.5"/>
+      <path d="M116 287 l-8 -4 v8 Z M0 287 l8 -4 v8 Z"/>
+      <text x="58" y="312" font-size="19" font-weight="bold">58 mm</text>
+    </g>
+  </g>
+</svg>

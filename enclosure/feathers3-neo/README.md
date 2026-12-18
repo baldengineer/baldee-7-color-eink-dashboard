@@ -1,27 +1,29 @@
 # FeatherS3 Neo wall enclosure
 
-**172 × 134 × 34 mm assembled.** Use the Neo frame and backplate together. The original [battery hatch](../print/hatch.3mf), display mounting pattern and three wall screw positions carry over from the [Uno case](../README.md). USB-C is accessible from below. The [FeatherS3 Neo](https://esp32s3.com/feathers3neo.html) handles battery charging, so there is no PowerBoost in this build.
+**Use the [Neo USB-C frame](print/feathers3-neo-frame-usb-c.3mf) with the Neo backplate.** With the frame face down and the notched edge at the bottom, the notch is on the **right**. [Compare both frames in the slicer](../README.md#check-the-lid-in-the-slicer).
 
-![CAD preview of the assembled frame with an example dashboard, bottom USB-C opening and vents](front.png)
+**172 × 134 × 34 mm assembled.** The [battery hatch](../shared/print/battery-hatch.3mf), display mounting pattern and three wall screw positions are shared with the [Uno case](../uno-r4/README.md). USB-C is accessible from below. The [FeatherS3 Neo](https://esp32s3.com/feathers3neo.html) handles battery charging, so there is no PowerBoost in this build.
+
+![CAD preview of the assembled frame with an example dashboard, bottom USB-C opening and vents](feathers3-neo-front.png)
 
 ## What to print
 
-1. Print the [Neo front frame / lid](print/frame.3mf) face down.
-2. Print the [Neo backplate](print/back.3mf) wall side down. If you need the hatch too, use the [backplate and hatch together](print/back%20and%20hatch.3mf) for this step. The combined PrusaSlicer project is set up for an Original Prusa i3 MK3, Prusament PETG, 0.20 mm layers, four perimeters and organic supports. Check the printer and material settings before slicing.
+1. Print the [Neo front frame / lid](print/feathers3-neo-frame-usb-c.3mf) face down.
+2. Print the [Neo backplate](print/feathers3-neo-backplate.3mf) wall side down. If you need the hatch too, use the [backplate and hatch together](print/feathers3-neo-backplate-and-hatch.3mf) for this step. The combined PrusaSlicer project is set up for an Original Prusa i3 MK3, Prusament PETG, 0.20 mm layers, four perimeters and organic supports. Check the printer and material settings before slicing.
 
-The standalone frame and back are geometry files. Each takes 172 × 134 mm before adding a brim. Keep the insert walls solid. Clear the hatch rebates, screw seats, tie slots and ports of support before assembly.
+The frame and backplate each take 172 × 134 mm before adding a brim. Check the printer and filament settings on standalone projects too. Keep the insert walls solid. Clear the hatch rebates, screw seats, tie slots and ports of support before assembly.
 
 With the combined project's settings, PrusaSlicer estimates 83 g and 5 h 55 min for the frame, plus 68 g and 4 h 53 min for the backplate and hatch.
 
-**Reinforced front frame.** The four M3 corner posts and four M2.5 display posts have [2 mm fillets at their bases](../frame-fillets.png). The corner fillets blend into the sidewalls. The display fillets clear the glass by 0.90 mm in CAD. The hole positions, pilot depths and seating surfaces are unchanged.
+**Reinforced front frame.** The four M3 corner posts and four M2.5 display posts have [2 mm fillets at their bases](../shared/frame-fillets.png). The corner fillets blend into the sidewalls. The display fillets clear the glass by 0.90 mm in CAD. The hole positions, pilot depths and seating surfaces are unchanged.
 
-**Reinforced backplate.** All 15 posts [flare into the plate](fillets.png). The three Feather posts have 1.6 mm root fillets, and the eight Modulino posts and four hatch insert bosses have 2 mm fillets. The fillets stop flush at the hatch opening. The frame and backplate can be upgraded independently.
+**Reinforced backplate.** All 15 posts [flare into the plate](feathers3-neo-backplate-fillets.png). The three Feather posts have 1.6 mm root fillets, and the eight Modulino posts and four hatch insert bosses have 2 mm fillets. The fillets stop flush at the hatch opening. The frame and backplate can be upgraded independently.
 
-**Check the fit on paper first.** Print the [placement template](fit-sheet.pdf) on US Letter at actual size. Verify the 100 mm bar. Lay the boards on the outlines with their components up. Check the three Feather holes, connector directions and the reach of your plugs against the shaded strips.
+**Check the fit on paper first.** Print the [placement template](feathers3-neo-fit-sheet.pdf) on US Letter at actual size. Verify the 100 mm bar. Lay the boards on the outlines with their components up. Check the three Feather holes, connector directions and the reach of your plugs against the shaded strips.
 
 ## Inside the backplate
 
-![Inside view with the Neo at lower left, two Modulinos above it and the battery and inline disconnect on the right](layout.png)
+![Inside view with the Neo at lower left, two Modulinos above it and the battery and inline disconnect on the right](feathers3-neo-layout.png)
 
 With USB and the battery disconnected, orient the plate as shown. Left and right below refer to this view. Follow the [Neo wiring table](../../firmware/FeatherS3Neo/README.md#wiring) for the pin connections.
 
@@ -52,13 +54,13 @@ The hatch assumes a **50.5 × 62.5 × 8.1 mm** pack including seams and protecti
 
 Verify pack compatibility, polarity through the extension and the manufacturer's usage limits before connecting. The [Adafruit 2500 mAh reference pack](https://www.adafruit.com/product/328) prohibits unattended use or charging. Its dimensions are a fit reference only.
 
-Use the [laser-cut paper guide](../hanging-guide.svg) with the [cutting and alignment instructions](../README.md#paper-hanging-guide), or mark all three upper crosses on the printed template, 9 mm down and 17, 117 and 155 mm from the left edge. Test the screw heads in the keyholes and leave room to lift the case 9 mm.
+Use the [laser-cut paper guide](../shared/hanging-guide.svg) with the [cutting and alignment instructions](../README.md#paper-hanging-guide), or mark all three upper crosses on the printed template, 9 mm down and 17, 117 and 155 mm from the left edge. Test the screw heads in the keyholes and leave room to lift the case 9 mm.
 
 To change the pack, unplug USB, lift the case off the wall and undo just the four countersunk hatch screws. Support the hatch and unplug the extension by its housings before releasing the straps.
 
 ## CAD and verification
 
-- Open [enclosure.sc](cad/enclosure.sc) with [back.sc](cad/back.sc), [frame.sc](cad/frame.sc) and the shared [hatch.sc](../cad/hatch.sc) in their repository locations. The [assembled STEP](cad/enclosure.step) is self-contained. Individual STEP files are available for the [back](cad/back.step), [frame](cad/frame.step) and [hatch](../cad/hatch.step).
-- The [fit model](cad/fit.sc) opens with the display, frame and some wire paths hidden. Orange blocks reserve space for the right-angle connectors. Purple marks the Qwiic loops. The case origin is centered on the wall face, with +Z toward the display. The frame rotates 180° about Y for assembly.
-- The mounting pattern comes from the [manufacturer's Neo STEP](https://github.com/UnexpectedMaker/esp32s3/blob/main/3d%20models/FeatherS3Neo/FeatherS3Neo.step) and [pin reference](https://github.com/UnexpectedMaker/esp32s3/blob/main/Pinout%20Cards/FeatherS3Neo_Pin_Reference.png). Display, Modulino and hatch dimensions follow the [original enclosure references](../README.md#what-was-checked).
+- The [SolidCraft assembly](cad/feathers3-neo-enclosure.sc) links to the [Neo frame](cad/feathers3-neo-frame-usb-c.sc), [Neo backplate](cad/feathers3-neo-backplate.sc) and [shared hatch](../shared/cad/battery-hatch.sc). Keep the folders together. The [assembled STEP](cad/feathers3-neo-enclosure.step) is self-contained. Individual STEP files are available for the [frame](cad/feathers3-neo-frame-usb-c.step), [backplate](cad/feathers3-neo-backplate.step) and [hatch](../shared/cad/battery-hatch.step).
+- The [fit model](cad/feathers3-neo-fit.sc) opens with the display, frame and some wire paths hidden. Orange blocks reserve space for the right-angle connectors. Purple marks the Qwiic loops. The case origin is centered on the wall face, with +Z toward the display. The frame rotates 180° about Y for assembly.
+- The mounting pattern comes from the [manufacturer's Neo STEP](https://github.com/UnexpectedMaker/esp32s3/blob/main/3d%20models/FeatherS3Neo/FeatherS3Neo.step) and [pin reference](https://github.com/UnexpectedMaker/esp32s3/blob/main/Pinout%20Cards/FeatherS3Neo_Pin_Reference.png). Display, Modulino and hatch dimensions follow the [original enclosure references](../uno-r4/README.md#what-was-checked).
 - SolidCraft checked 46 solids including the printed parts, simplified hardware, cable spaces and wall screw paths. No overlaps or skipped pairs were reported. The three STEP solids also passed an independent FreeCAD check. Both print jobs sliced successfully. Physical tolerances, lead bends, screw retention, temperature readings and tap response still need a bench check.
