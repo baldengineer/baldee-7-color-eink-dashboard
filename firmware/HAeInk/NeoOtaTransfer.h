@@ -79,6 +79,11 @@ class Request {
     esp_http_client_config_t config{};
     config.url = url;
     config.cert_pem = OTA_CA_CERT;
+#ifdef HA_EINK_OTA_TLS_NAME
+    // A fixed LAN IP can route to a server with a DNS certificate.
+    // IDF still verifies the named peer against the private CA.
+    config.common_name = HA_EINK_OTA_TLS_NAME;
+#endif
     config.transport_type = HTTP_TRANSPORT_OVER_SSL;
     config.timeout_ms = 6000;
     config.disable_auto_redirect = true;

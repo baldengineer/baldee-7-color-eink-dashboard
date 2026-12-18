@@ -9,7 +9,9 @@
 #define ARDUINO_FEATHERS3NEO 1
 #endif
 #define HA_EINK_OTA 1
+#ifndef MQTT_TLS
 #define MQTT_TLS 1
+#endif
 #define HA_EINK_BUILD 7
 #define HA_EINK_OTA_TZ "UTC0"
 #include "../firmware/HAeInk/PowerSchedule.h"

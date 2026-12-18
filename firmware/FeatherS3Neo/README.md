@@ -73,13 +73,17 @@ Verify a changed value with `ota min` after reboot. Check the supply under load 
 
 ### Bench and recovery
 
-To test without writing an OTA image, compile the private USB sketch with `-DHA_EINK_OTA=1 -DHA_EINK_BUILD=1 -DHA_EINK_OTA_DRY_RUN=1` in `compiler.cpp.extra_flags`. Queue a real signed build greater than 1. This tests metadata, battery and display checks, then reports `failed` with reason `dry_run`. Install the normal bootstrap by USB before testing a real upgrade. Only installer builds can be signed by the release tool.
+To test without writing an OTA image, compile the private USB sketch with `-DHA_EINK_OTA=1 -DHA_EINK_BUILD=1 -DHA_EINK_OTA_DRY_RUN=1` in `compiler.cpp.extra_flags`. Queue a build greater than 1 with signed metadata. The Neo verifies the manifest and signature, checks power, draws the update footer, then reports `failed` with reason `dry_run`. It never requests the firmware file. Install the normal bootstrap by USB before testing a real upgrade. Only installer builds can be signed by the release tool.
+
+If the dashboard already uses a password-protected broker without TLS, adding `-DHA_EINK_OTA_DRY_RUN_PLAIN_MQTT=1` permits that connection for a USB dry run only. MQTT credentials and traffic remain unencrypted on the LAN. The Neo still requires verified HTTPS for metadata and checks the release signature. Installer builds always require MQTT TLS.
 
 For a failed attempt check the job's reason in HA. Fix the cause and queue a new job. A display fault requires a reset after correcting the hardware issue. If the Neo cannot check in, use a known-good USB build with the same partition layout. See the [implementation and bench checklist](../../home-assistant/feathers3-neo-ota-plan.md) for failure tests.
 
 ### Offline checks
 
 Compile each of [neo-ota-policy.cpp](../../tests/neo-ota-policy.cpp), [neo-ota-transfer.cpp](../../tests/neo-ota-transfer.cpp) and [neo-ota-lifecycle.cpp](../../tests/neo-ota-lifecycle.cpp) as a C++17 host executable with assertions enabled and ArduinoJson 7's `src` on the include path. Repeat the lifecycle test with `-DHA_EINK_OTA_DRY_RUN=1` and with `-DHA_EINK_ALWAYS_AWAKE=1` at `-DHA_EINK_UPDATE_SECONDS=900`. The tests simulate the device, broker, panel and flash. Run the [HA tests](../../home-assistant/neo-ota.md#recovery-and-verification) and [release tests](../../tests/test_neo_ota_release.py) before building a release.
+
+For a non-TLS broker, compile the lifecycle test with `-DMQTT_TLS=0 -DHA_EINK_OTA_DRY_RUN=1 -DHA_EINK_OTA_DRY_RUN_PLAIN_MQTT=1`. It should pass. Removing either dry-run flag must make compilation fail.
 
 ## Power
 

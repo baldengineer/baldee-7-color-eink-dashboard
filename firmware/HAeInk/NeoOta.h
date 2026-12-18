@@ -1,14 +1,16 @@
 #pragma once
 
 // Included only from the Neo sketch, after the MQTT publishing helpers.
-#if !MQTT_TLS
-#error "Neo OTA requires authenticated MQTT over TLS"
-#endif
 #if !defined(HA_EINK_BUILD) || HA_EINK_BUILD <= 0 || HA_EINK_BUILD > 2147483647
 #error "Set HA_EINK_BUILD to an increasing positive decimal build number"
 #endif
 #ifndef HA_EINK_OTA_DRY_RUN
 #define HA_EINK_OTA_DRY_RUN 0
+#endif
+// Only the USB rehearsal can use an existing non-TLS broker. An installer
+// always needs MQTT TLS, even if a rehearsal flag is left in the build.
+#if !MQTT_TLS && !(HA_EINK_OTA_DRY_RUN == 1 && HA_EINK_OTA_DRY_RUN_PLAIN_MQTT == 1)
+#error "Neo OTA requires authenticated MQTT over TLS"
 #endif
 #ifndef HA_EINK_OTA_TZ
 #define HA_EINK_OTA_TZ "CST6CDT,M3.2.0/2,M11.1.0/2"
@@ -273,6 +275,14 @@ inline Result check(bool (*draw)(const char*), bool (*reconnect)()) {
   }
   Manifest manifest{};
   bool transient = false;
+#if defined(ARDUINO) && !MQTT_TLS
+  // The usual MQTT TLS connection sets the ESP clock before HTTPS.
+  // For a plain-MQTT rehearsal, set it here only when metadata is due.
+  if (!error) {
+    const timeval utc{static_cast<time_t>(currentTime()), 0};
+    if (!utc.tv_sec || settimeofday(&utc, nullptr) != 0) return sent(status(request, "deferred", "clock"));
+  }
+#endif
   if (!error) {
     error = preflight(request.build, manifest, transient);
     mqtt.poll();

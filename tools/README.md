@@ -6,7 +6,7 @@
 
 Use Python 3.12 or later with `cryptography`, [Arduino CLI](https://docs.arduino.cc/arduino-cli/commands-reference/arduino-cli_compile/) 1.x, Arduino-ESP32 3.3.11 and the libraries in the Neo build guide. Start from a private copy of the two sibling sketches with the normal `arduino_secrets.h` and authenticated MQTT over TLS. Keep everything under an account-only, unsynced directory outside Git.
 
-In PowerShell from the repository, adjust the private sketch directory and DNS name. The Neo must resolve that name on the LAN to the computer serving the release.
+In PowerShell from the repository, adjust the private sketch directory and DNS name. Use a name the Neo can resolve on the LAN, or configure the fixed address described below.
 
 ```powershell
 $private = Join-Path $env:LOCALAPPDATA 'HA-eInk'
@@ -30,6 +30,14 @@ Add the following line to the private Neo's `arduino_secrets.h`.
 
 ```cpp
 #include "ota_credentials.h"
+```
+
+If the Neo cannot resolve the server name, use a stable LAN address for routing. After the include, override the URL and set the [certificate name IDF verifies](https://docs.espressif.com/projects/esp-idf/en/stable/esp32s3/api-reference/protocols/esp_http_client.html). Use the exact name supplied to `init --host` and the same port.
+
+```cpp
+#undef HA_EINK_OTA_BASE_URL
+#define HA_EINK_OTA_BASE_URL "https://192.168.1.10:8443"
+#define HA_EINK_OTA_TLS_NAME "ota.home.arpa"
 ```
 
 ## Compile, sign and install

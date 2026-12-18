@@ -18,7 +18,8 @@ auto esp_ota_get_running_partition() { return running; }
 auto esp_ota_get_boot_partition() { return bootSlot; }
 auto esp_ota_get_next_update_partition(const esp_partition_t* p) { return p == &slot0 ? &slot1 : &slot0; }
 
-const char* HA_EINK_OTA_BASE_URL = "https://neo.local:444";
+#define HA_EINK_OTA_TLS_NAME "neo.local"
+const char* HA_EINK_OTA_BASE_URL = "https://192.168.1.10:444";
 const char HA_EINK_OTA_TOKEN[] = "test", OTA_CA_CERT[] = "ca", OTA_PUBLIC_KEY[] = "p256";
 const std::string hashText = "01ab" + std::string(60, '0');
 const std::string validManifest = "{\"board\":\"um_feathers3neo\",\"build\":7,\"sha256\":\"" +
@@ -56,8 +57,9 @@ constexpr int HTTP_TRANSPORT_OVER_SSL = 2;
 struct esp_http_client_config_t {
   const char* url;
   const char* cert_pem;
+  const char* common_name;
   int transport_type, timeout_ms;
-  bool disable_auto_redirect;
+  bool disable_auto_redirect, skip_cert_common_name_check;
 };
 struct Response {
   const std::string* body;
@@ -71,7 +73,8 @@ auto esp_http_client_init(const esp_http_client_config_t* config) {
   ++requests;
   assert(!response.body && config->disable_auto_redirect && config->timeout_ms > 0);
   assert(config->transport_type == HTTP_TRANSPORT_OVER_SSL && config->cert_pem == OTA_CA_CERT);
-  const std::string url = config->url, prefix = "https://neo.local:444/7/";
+  assert(!config->skip_cert_common_name_check && !strcmp(config->common_name, "neo.local"));
+  const std::string url = config->url, prefix = "https://192.168.1.10:444/7/";
   if (url == prefix + "manifest.json") response.body = &manifestBytes;
   else if (url == prefix + "manifest.sig") response.body = &signatureBytes;
   else {
@@ -176,7 +179,7 @@ int main() {
   slot1.size++;
   HA_EINK_OTA_BASE_URL = "http://neo.local";
   assert(check() && !requests);
-  HA_EINK_OTA_BASE_URL = "https://neo.local:444";
+  HA_EINK_OTA_BASE_URL = "https://192.168.1.10:444";
   response.status = 302;
   assert(check() && !transient && requests == 1);
   response.status = 503;
