@@ -44,6 +44,8 @@ At each Wi-Fi check-in the Feather reports the estimated battery terminal voltag
    )PEM";
    ```
 
+   To connect by IP when the certificate covers a DNS name, set `MQTT_HOST` to the quoted IP address and add `#define MQTT_TLS_NAME "mqtt.example.net"` with the name on the certificate. The ESP32 connects directly to the IP and verifies that name against the trusted CA. Omit `MQTT_TLS_NAME` when using a hostname for `MQTT_HOST`.
+
    TLS requires a successful clock sync before connecting. Allow UDP port 123 to `162.159.200.123`. A broker configured for plain TCP uses `MQTT_TLS 0` and its plain port, typically 1883. That setting sends data and credentials in clear text and omits the CA requirement.
 3. Select **Adafruit ESP32 Feather** in the Arduino IDE or compile from the private copy's parent directory with `arduino-cli compile --fqbn esp32:esp32:featheresp32 HAeInk`. To build the Uno, use `arduino:renesas_uno:unor4wifi` and [its settings](README.md#set-up-the-dashboard).
 4. The default build uses the INT1 wire for tap wake. **For Qwiic-only Movement wiring**, compile with `-DHA_EINK_USE_INT1=0` to poll every 40 ms while idle. For example, run `arduino-cli compile --fqbn esp32:esp32:featheresp32 --build-property compiler.cpp.extra_flags=-DHA_EINK_USE_INT1=0 HAeInk`.

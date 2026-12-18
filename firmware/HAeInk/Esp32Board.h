@@ -8,7 +8,22 @@
 
 #if MQTT_TLS
 #include <NetworkClientSecure.h>
+#ifdef MQTT_TLS_NAME
+// ArduinoMqttClient passes MQTT_HOST to Client::connect. Route to that IP
+// directly and use the certificate's DNS name for SNI and verification.
+class MqttTlsClient : public NetworkClientSecure {
+ public:
+  using NetworkClientSecure::connect;
+  int connect(const char* host, uint16_t port) override {
+    IPAddress ip;
+    if (!ip.fromString(host) || !MQTT_TLS_NAME[0]) return 0;
+    return NetworkClientSecure::connect(ip, port, MQTT_TLS_NAME, MQTT_CA_CERT, nullptr, nullptr);
+  }
+};
+MqttTlsClient network;
+#else
 NetworkClientSecure network;
+#endif
 #else
 WiFiClient network;
 #endif
