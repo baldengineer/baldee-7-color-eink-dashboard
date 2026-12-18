@@ -1,8 +1,10 @@
 # Home Assistant and the eInk display
 
+Use [Settings and Rules](adaptive-dashboard.md) for the six configurable tiles, temporary tests and battery footer. The [implementation plan](adaptive-dashboard-plan.md) covers the v1 extension and commissioning checks.
+
 ## Presence and display updates
 
-The [snapshot automation](eink-snapshot.yaml) uses the Home Assistant Companion App on James's iPhone. For another installation, replace every `device_tracker.cmiyc` with the phone's Mobile App tracker. Give the app background location access and a connection to Home Assistant away from Wi-Fi. Use Home Assistant 2026.7 or newer with `zone.home` and the current firmware on each subscriber.
+The [adaptive publisher](eink-adaptive.yaml) and [original publisher](eink-snapshot.yaml) use the Home Assistant Companion App on James's iPhone. For another installation, replace every `device_tracker.cmiyc` with the phone's Mobile App tracker. Give the app background location access and a connection to Home Assistant away from Wi-Fi. Use the defaults below for presence-based updates. The adaptive dashboard can also keep publishing while away.
 
 | Phone location | What Home Assistant retains on `eink/home/v1/snapshot` | Default Neo check-in |
 | --- | --- | --- |

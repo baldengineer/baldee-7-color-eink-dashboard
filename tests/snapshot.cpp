@@ -6,6 +6,135 @@
 #include "../firmware/HAeInk/DashboardState.h"
 #include "../firmware/HAeInk/Decode.h"
 
+static void testAdaptive(JsonDocument data) {
+  JsonDocument ui;
+  assert(!deserializeJson(ui, R"({
+    "t":["tomorrow","precip","trend","wash","plants","lab"],
+    "sun":"7:13 AM","rise":true,"p":"6-9 PM","snow":true,"w":"6:40 PM","done":false,
+    "m":310,"g":480,"hours":6,"f":false,"step":1,"alt":"climate"
+  })"));
+  data["ui"] = ui;
+  Snapshot s{};
+  auto decode = [&] {
+    std::string packet;
+    serializeJson(data, packet);
+    return decodeSnapshot(reinterpret_cast<const uint8_t*>(packet.data()), packet.size(), s);
+  };
+  assert(decode() && s.ui.enabled && !s.ui.forecastView && !s.ui.fahrenheit);
+  assert(s.ui.tiles[0] == Tile::Tomorrow && s.ui.tiles[1] == Tile::Precip &&
+         s.ui.tiles[2] == Tile::Trend && s.ui.tiles[3] == Tile::Wash &&
+         s.ui.tiles[4] == Tile::Plants && s.ui.tiles[5] == Tile::Lab);
+  assert(s.ui.minutes == 310 && s.ui.goal == 480 && s.ui.rise && s.ui.snow && !s.ui.done);
+  assert(!strcmp(s.ui.precip, "6-9 PM") && !strcmp(s.ui.wash, "6:40 PM"));
+  assert(s.garageCentiF == 6500 && s.outdoor == 89);
+
+  JsonObject settings = data["ui"];
+  for (auto key : {"t", "sun", "p", "w", "m", "rise", "snow", "done", "f",
+                   "hours", "step", "g", "alt"}) {
+    settings.remove(key);
+    assert(!decode());
+    settings[key] = ui[key];
+  }
+  for (auto key : {"sun", "p", "w", "m"}) settings[key] = nullptr;
+  assert(decode() && s.ui.minutes == kUnknown && !s.ui.sun[0] &&
+         !s.ui.wash[0] && !s.ui.precip[0]);
+  settings["m"] = 0;
+  assert(decode() && s.ui.minutes == 0);
+  settings["m"] = 1500;  // 25-hour day at the end of daylight saving time
+  settings["g"] = 1440;
+  settings["alt"] = "forecast";
+  settings["done"] = true;
+  settings["p"] = "Sat 11A-12P";
+  assert(decode() && s.ui.forecastView && s.ui.done && s.ui.minutes == 1500);
+  for (const char* invalid : {
+      R"({"t":["sun"]})", R"({"t":["sun","wash","lab","sun","trend","today","lab"]})",
+      R"({"t":["bad","sun","wash","lab","kitchen","today"]})",
+      R"({"p":"1234567890123"})", R"({"sun":"8\nAM"})", R"({"w":""})", R"({"m":true})",
+      R"({"step":3})", R"({"step":0})", R"({"step":"1"})", R"({"step":257})",
+      R"({"hours":0})", R"({"hours":7})", R"({"hours":1.5})",
+      R"({"m":-1})", R"({"m":1501})", R"({"g":1441})", R"({"g":null})",
+      R"({"rise":null})", R"({"done":1})", R"({"snow":"true"})",
+      R"({"alt":"unknown"})", R"({"f":"false"})"}) {
+    JsonDocument bad;
+    assert(!deserializeJson(bad, invalid));
+    for (JsonPairConst entry : bad.as<JsonObjectConst>()) {
+      const char* key = entry.key().c_str();
+      settings[key] = entry.value();
+      assert(!decode());
+      settings[key] = ui[key];
+    }
+  }
+
+  // Round only once, including negative ties and non-integral Fahrenheit.
+  settings["step"] = 2;
+  data["weather"]["temp_f"] = 32.449;
+  data["rooms"]["garage"][0] = 31.55;
+  assert(decode() && s.outdoor == 0 && s.rooms[2][0] == -2 && s.garageCentiF == 3155);
+  settings["step"] = 4;
+  data["weather"]["temp_f"] = 32.899;
+  assert(decode() && s.outdoor == 0 && s.rooms[2][0] == 0);
+  settings["f"] = true;
+  data["weather"]["temp_f"] = -0.5;
+  assert(decode() && s.outdoor == -4 && s.rooms[2][0] == 128 && s.forecast[0][0] == 324);
+  settings["step"] = 1;
+  data["weather"]["temp_f"] = 71.125;
+  data["rooms"]["garage"][0] = nullptr;
+  assert(decode() && s.outdoor == 285 && s.garageCentiF == kUnknown);
+
+  // Exercise maximum strings, the independent payload limit, and a downgrade.
+  for (const char* k : {"sun", "p", "w"}) settings[k] = std::string(12, 'x');
+  for (int i = 0; i < 6; ++i) settings["t"][i] = "tomorrow";
+  data["footer"] = std::string(47, 'x');
+  data["date"] = std::string(40, 'x');
+  data["time"] = std::string(16, 'x');
+  data["weather"]["condition"] = std::string(32, 'x');
+  data["short_date"] = "Sep 30";
+  data["week"] = ".......";
+  data["weekday"] = 3;
+  assert(decode());
+  std::string packet;
+  serializeJson(data, packet);
+  assert(packet.size() < kMaxPayload);
+  packet.resize(kMaxPayload + 1, ' ');
+  const auto* bytes = reinterpret_cast<const uint8_t*>(packet.data());
+  assert(decodeSnapshot(bytes, kMaxPayload, s));
+  assert(!decodeSnapshot(bytes, kMaxPayload + 1, s));
+  data["ui"] = nullptr;
+  assert(!decode());
+  data.remove("ui");
+  assert(decode() && !s.ui.enabled && !s.ui.fahrenheit);
+}
+
+static void testGarageHistory() {
+  DashboardState state;
+  Snapshot s{};
+  s.ts = 1800000000;
+  s.garageCentiF = 3700;
+  auto& h = state.garage.centiF;
+  assert(state.accept(s, s.ts, 0) == Verdict::Fresh);
+  assert(h[24] == 3700 && h[23] == kUnknown);
+  s.garageCentiF = 3625;
+  assert(state.accept(s, s.ts, 0) == Verdict::Duplicate && h[24] == 3700);
+  s.ts += 300;
+  assert(state.accept(s, s.ts, 0) == Verdict::Fresh && h[24] == 3625 && h[23] == kUnknown);
+  s.ts += 1500;
+  s.garageCentiF = 3410;
+  assert(state.accept(s, s.ts, 0) == Verdict::Fresh);
+  assert(h[22] == 3625 && h[23] == kUnknown && h[24] == 3410);
+  s.ts += 900;
+  s.garageCentiF = kUnknown;
+  assert(state.accept(s, s.ts + kStaleSeconds, 0) == Verdict::Stale && h[24] == 3410);
+  assert(state.accept(s, s.ts, 0) == Verdict::Fresh && h[23] == 3410 && h[24] == kUnknown);
+  s.ts += 900;
+  s.paused = true;
+  assert(state.accept(s, s.ts, 0) == Verdict::Fresh && h[23] == 3410);
+  s.ts += 7 * 3600;
+  s.paused = false;
+  s.garageCentiF = 3300;
+  assert(state.accept(s, s.ts, 0) == Verdict::Fresh && h[24] == 3300);
+  for (int i = 0; i < 24; ++i) assert(h[i] == kUnknown);
+}
+
 static void testHold(Snapshot home) {
   Snapshot hold = home;
   auto decode = [&](const char* text) {
@@ -91,6 +220,8 @@ int main() {
   sample.paused = true;
   assert(decode() && !sample.paused);
   testHold(sample);
+  testAdaptive(data);
+  testGarageHistory();
   // Old integer F readings still work. Conversion rounds only at the
   // quarter-degree C step, and room humidity stays in whole percent.
   assert(sample.outdoor == 89 && sample.rooms[2][0] == 73 && sample.rooms[2][1] == 52);
@@ -222,5 +353,5 @@ int main() {
   data["lights"]["plants"] = nullptr;
   data["lights"]["i_love_lamp"] = false;
   assert(!decode());
-  std::puts("Snapshot hold, temperature, door, light, weekday and footer tests passed.");
+  std::puts("Snapshot hold, legacy fields, adaptive tiles, temperatures and garage history passed.");
 }

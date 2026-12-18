@@ -1,0 +1,85 @@
+# Installation manifest for UI helpers, not a configuration.yaml include.
+# Name each helper "eInk " plus its key with underscores replaced by spaces.
+# Set default values once after creation. Do not set an HA "initial" value.
+input_select:
+  slot_1:
+    options: &tiles [Forecast, Sun, Garage, Kitchen, Plants, Lab, Today, Tomorrow, Precipitation, Garage graph, Dishwasher, Blank]
+    default: Forecast
+  slot_2: {options: *tiles, default: Sun}
+  slot_3: {options: *tiles, default: Garage}
+  slot_4: {options: *tiles, default: Kitchen}
+  slot_5: {options: *tiles, default: Plants}
+  slot_6: {options: *tiles, default: Lab}
+  interval: {options: ['5', '10', '15', '30'], default: '15'}
+  units: {options: [Celsius, Fahrenheit], default: Celsius}
+  precision: {options: [Quarter, Half, Whole], default: Quarter}
+  alternate: {options: [Climate, Forecast], default: Climate}
+  test_slot: {options: ['1', '2', '3', '4', '5', '6'], default: '1'}
+  test_tile: {options: *tiles, default: Precipitation}
+
+input_boolean:
+  dynamic_1: {default: true}
+  dynamic_2: {default: true}
+  dynamic_3: {default: true}
+  dynamic_4: {default: true}
+  dynamic_5: {default: true}
+  dynamic_6: {default: true}
+  tomorrow: {default: true}
+  rain: {default: true}
+  snow: {default: true}
+  condition_only: {default: true}
+  garage_graph: {default: true}
+  dishwasher: {default: true}
+  dishwasher_eta: {default: true}
+  batteries: {default: true}
+  pause_away: {default: true}
+  battery_trisensor: {default: true}
+  battery_fridge: {default: true}
+  battery_front: {default: true}
+  battery_side: {default: true}
+  battery_back: {default: true}
+  garage_cold: {default: false}
+
+input_number:
+  rain_probability: {min: 0, max: 100, step: 5, unit_of_measurement: '%', default: 40}
+  lookahead: {min: 1, max: 24, step: 1, unit_of_measurement: h, default: 6}
+  garage_enter: {min: -15, max: 20, step: 0.5, unit_of_measurement: °C, default: 2}
+  garage_exit: {min: -15, max: 25, step: 0.5, unit_of_measurement: °C, default: 4}
+  garage_hours: {min: 1, max: 6, step: 1, unit_of_measurement: h, default: 6}
+  finish_minutes: {min: 0, max: 240, step: 5, unit_of_measurement: min, default: 60}
+  plant_lux: {min: 0, max: 30000, step: 100, unit_of_measurement: lx, default: 3000}
+  plant_goal: {min: 0, max: 24, step: 0.5, unit_of_measurement: h, default: 8}
+  battery_low: {min: 0, max: 100, step: 1, unit_of_measurement: '%', default: 20}
+  battery_critical: {min: 0, max: 100, step: 1, unit_of_measurement: '%', default: 10}
+
+input_button:
+  publish: {}
+  test: {}
+  cancel_test: {}
+
+input_text:
+  preview: {max: 255}
+
+input_datetime:
+  wash_finished: {has_date: true, has_time: true, default: '2001-01-01 00:00:00'}
+  test_until: {has_date: true, has_time: true, default: '2001-01-01 00:00:00'}
+
+# Create the binary template helper first. Record its on-time with History Stats.
+flows:
+  - helper_type: template
+    menu_choice: binary_sensor
+    config:
+      name: eInk bright light
+      state: >-
+        {% set lux = states('sensor.trisensor_illuminance') %}
+        {{ is_number(lux) and lux | float(0) >= states('input_number.eink_plant_lux') | float(3000) }}
+      additional_options:
+        availability: "{{ has_value('sensor.trisensor_illuminance') and has_value('input_number.eink_plant_lux') }}"
+  - helper_type: history_stats
+    config:
+      - name: eInk bright today
+        entity_id: binary_sensor.eink_bright_light
+        type: time
+      - state: ['on']
+      - start: "{{ today_at() }}"
+        end: "{{ now() }}"

@@ -103,6 +103,20 @@ class PickupTest(unittest.TestCase):
                 if phone != "unknown":
                     self.assertIn("James is " + phone, text)
 
+    def test_away_pause_disabled(self):
+        header = self.snapshot.environment.from_string(
+            (HA / "eink-display-header.jinja").read_text(encoding="utf-8"))
+        values = {"device_tracker.cmiyc": "away",
+                  "input_boolean.eink_pause_away": "off",
+                  "automation.e_paper_dashboard_snapshot": "on"}
+        for hold, expected in [("off", "Updates active"), ("on", "Resume pending")]:
+            values["binary_sensor.eink_dashboard_feathers3_neo_updates_paused"] = hold
+            text = header.render(states=values.get, has_value=lambda e: e in values,
+                                 is_state=lambda e, s: values.get(e) == s,
+                                 state_attr=lambda *_: None)
+            self.assertIn(expected, text)
+            self.assertNotIn("Pause pending", text)
+
     def payload(self, day, pickups):
         now = datetime.fromisoformat(day).replace(tzinfo=ZoneInfo("America/Chicago"))
         payload = self.snapshot.render(

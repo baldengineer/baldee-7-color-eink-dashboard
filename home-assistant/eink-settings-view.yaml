@@ -1,0 +1,481 @@
+# Append these two entries to the eInk dashboard's views list.
+# Keep the preview tied to the publisher's decisions, even if a helper changes.
+- title: Settings
+  path: settings
+  type: sections
+  max_columns: 2
+  sections:
+    - type: grid
+      cards:
+        - type: heading
+          heading: Last publication
+          icon: mdi:send-check-outline
+        - type: markdown
+          content: |-
+            {% set summary = states('input_text.eink_preview') | trim %}
+            {% set lines = summary.split('\n') %}
+            {% if summary in ['', 'unknown', 'unavailable'] %}
+            Waiting for the first snapshot.
+            {% elif lines | length == 7 %}
+            **{{ lines[0] }}**
+
+            | Slot | Tile | Reason |
+            | --- | --- | --- |
+            {% for entry in lines[1:] -%}
+            {% set row = entry.split('. ', 1) -%}
+            {% set detail = row[-1].split(' - ', 1) -%}
+            | {{ loop.index }} | {{ detail[0] }} | {{ detail[1] | default('') }} |
+            {% endfor %}
+            {% else %}
+            {{ summary }}
+            {% endif %}
+        - type: shortcut
+          label: Publish now
+          icon: mdi:send-outline
+          tap_action:
+            action: perform-action
+            perform_action: input_button.press
+            target: {entity_id: input_button.eink_publish}
+          grid_options: {columns: 6, rows: 1}
+        - type: shortcut
+          label: Edit rules
+          icon: mdi:tune
+          tap_action: {action: navigate, navigation_path: /dashboard-eink/rules}
+          grid_options: {columns: 6, rows: 1}
+        - type: markdown
+          text_only: true
+          content: >-
+            Settings apply at the next publication. The frame updates after its next
+            check-in and panel rest.
+        - type: heading
+          heading: Physical display
+          icon: mdi:monitor-dashboard
+        - type: tile
+          entity: sensor.eink_dashboard_feathers3_neo_last_display_refresh
+          name: Last refresh
+          grid_options: {columns: 6, rows: 1}
+        - type: tile
+          entity: binary_sensor.eink_dashboard_feathers3_neo_display_fault
+          name: Display fault
+          grid_options: {columns: 6, rows: 1}
+        - type: tile
+          entity: binary_sensor.eink_dashboard_feathers3_neo_updates_paused
+          name: Paused
+          grid_options: {columns: 6, rows: 1}
+        - type: tile
+          entity: binary_sensor.eink_dashboard_feathers3_neo_data_stale
+          name: Stale data
+          grid_options: {columns: 6, rows: 1}
+        - type: heading
+          heading: Display behavior
+          icon: mdi:cog-outline
+        - type: tile
+          entity: input_select.eink_interval
+          name: Publish (min)
+          icon: mdi:timer-outline
+          hide_state: true
+          features: [{type: select-options}]
+          grid_options: {columns: 6, rows: 2}
+        - type: tile
+          entity: input_select.eink_alternate
+          name: Double tap
+          icon: mdi:gesture-double-tap
+          hide_state: true
+          features: [{type: select-options}]
+          grid_options: {columns: 6, rows: 2}
+        - type: tile
+          entity: input_select.eink_units
+          name: Units
+          icon: mdi:thermometer
+          hide_state: true
+          features: [{type: select-options}]
+          grid_options: {columns: 6, rows: 2}
+        - type: tile
+          entity: input_select.eink_precision
+          name: Precision
+          icon: mdi:decimal
+          hide_state: true
+          features: [{type: select-options}]
+          grid_options: {columns: 6, rows: 2}
+        - type: tile
+          entity: input_boolean.eink_pause_away
+          name: Pause while away
+          icon: mdi:home-export-outline
+          features_position: inline
+          features: [{type: toggle}]
+          grid_options: {columns: 12, rows: 1}
+    - type: grid
+      cards:
+        - type: heading
+          heading: Tile layout
+          icon: mdi:view-grid-outline
+        - type: markdown
+          text_only: true
+          content: >-
+            Choose a default for each slot. Turn on **Rules** to let Forecast,
+            Sun, Garage or Kitchen change with conditions.
+        - type: heading
+          heading: Middle row
+          heading_style: subtitle
+        - type: tile
+          entity: input_select.eink_slot_1
+          name: 1 · Left
+          icon: mdi:align-horizontal-left
+          hide_state: true
+          features: [{type: select-options}]
+          grid_options: {columns: 7, rows: 2}
+        - type: tile
+          entity: input_boolean.eink_dynamic_1
+          name: Rules 1
+          icon: mdi:swap-horizontal
+          hide_state: true
+          features: [{type: toggle}]
+          grid_options: {columns: 5, rows: 2}
+        - type: tile
+          entity: input_select.eink_slot_2
+          name: 2 · Center
+          icon: mdi:align-horizontal-center
+          hide_state: true
+          features: [{type: select-options}]
+          grid_options: {columns: 7, rows: 2}
+        - type: tile
+          entity: input_boolean.eink_dynamic_2
+          name: Rules 2
+          icon: mdi:swap-horizontal
+          hide_state: true
+          features: [{type: toggle}]
+          grid_options: {columns: 5, rows: 2}
+        - type: tile
+          entity: input_select.eink_slot_3
+          name: 3 · Right
+          icon: mdi:align-horizontal-right
+          hide_state: true
+          features: [{type: select-options}]
+          grid_options: {columns: 7, rows: 2}
+        - type: tile
+          entity: input_boolean.eink_dynamic_3
+          name: Rules 3
+          icon: mdi:swap-horizontal
+          hide_state: true
+          features: [{type: toggle}]
+          grid_options: {columns: 5, rows: 2}
+        - type: heading
+          heading: Bottom row
+          heading_style: subtitle
+        - type: tile
+          entity: input_select.eink_slot_4
+          name: 4 · Left
+          icon: mdi:align-horizontal-left
+          hide_state: true
+          features: [{type: select-options}]
+          grid_options: {columns: 7, rows: 2}
+        - type: tile
+          entity: input_boolean.eink_dynamic_4
+          name: Rules 4
+          icon: mdi:swap-horizontal
+          hide_state: true
+          features: [{type: toggle}]
+          grid_options: {columns: 5, rows: 2}
+        - type: tile
+          entity: input_select.eink_slot_5
+          name: 5 · Center
+          icon: mdi:align-horizontal-center
+          hide_state: true
+          features: [{type: select-options}]
+          grid_options: {columns: 7, rows: 2}
+        - type: tile
+          entity: input_boolean.eink_dynamic_5
+          name: Rules 5
+          icon: mdi:swap-horizontal
+          hide_state: true
+          features: [{type: toggle}]
+          grid_options: {columns: 5, rows: 2}
+        - type: tile
+          entity: input_select.eink_slot_6
+          name: 6 · Right
+          icon: mdi:align-horizontal-right
+          hide_state: true
+          features: [{type: select-options}]
+          grid_options: {columns: 7, rows: 2}
+        - type: tile
+          entity: input_boolean.eink_dynamic_6
+          name: Rules 6
+          icon: mdi:swap-horizontal
+          hide_state: true
+          features: [{type: toggle}]
+          grid_options: {columns: 5, rows: 2}
+        - type: heading
+          heading: Temporary test
+          icon: mdi:flask-outline
+        - type: markdown
+          text_only: true
+          content: |-
+            {% set expiry = state_attr('input_datetime.eink_test_until', 'timestamp') | float(0) %}
+            {% if expiry > as_timestamp(now()) %}
+            **Test active until {{ expiry | timestamp_custom('%-I:%M %p', true) }}.**
+            {% else %}
+            Try one tile for 10 minutes without changing the layout.
+            {% endif %}
+            **TEST SAMPLE** marks simulated readings.
+        - type: tile
+          entity: input_select.eink_test_slot
+          name: Slot
+          icon: mdi:numeric
+          hide_state: true
+          features: [{type: select-options}]
+          grid_options: {columns: 5, rows: 2}
+        - type: tile
+          entity: input_select.eink_test_tile
+          name: Test tile
+          icon: mdi:view-dashboard-outline
+          hide_state: true
+          features: [{type: select-options}]
+          grid_options: {columns: 7, rows: 2}
+        - type: shortcut
+          label: Start test
+          icon: mdi:play-circle-outline
+          tap_action:
+            action: perform-action
+            perform_action: input_button.press
+            target: {entity_id: input_button.eink_test}
+          grid_options: {columns: 6, rows: 1}
+        - type: shortcut
+          label: End test
+          icon: mdi:stop-circle-outline
+          tap_action:
+            action: perform-action
+            perform_action: input_button.press
+            target: {entity_id: input_button.eink_cancel_test}
+          grid_options: {columns: 6, rows: 1}
+
+- title: Rules
+  path: rules
+  type: sections
+  max_columns: 2
+  sections:
+    - type: grid
+      cards:
+        - type: heading
+          heading: Forecast and sun
+          icon: mdi:weather-partly-cloudy
+        - type: tile
+          entity: input_boolean.eink_tomorrow
+          name: Tomorrow after sunset
+          icon: mdi:weather-sunset-down
+          features_position: inline
+          features: [{type: toggle}]
+          grid_options: {columns: 12, rows: 1}
+        - type: markdown
+          text_only: true
+          content: >-
+            Rain or snow can replace sunrise or sunset. The minimum chance
+            applies when the forecast includes a percentage. Met.no reports
+            hourly conditions without percentages.
+        - type: tile
+          entity: input_boolean.eink_rain
+          name: Rain
+          icon: mdi:weather-rainy
+          hide_state: true
+          features: [{type: toggle}]
+          grid_options: {columns: 6, rows: 2}
+        - type: tile
+          entity: input_boolean.eink_snow
+          name: Snow
+          icon: mdi:weather-snowy
+          hide_state: true
+          features: [{type: toggle}]
+          grid_options: {columns: 6, rows: 2}
+        - type: tile
+          entity: input_number.eink_rain_probability
+          name: Min. chance
+          icon: mdi:water-percent
+          features: [{type: numeric-input, style: slider}]
+          grid_options: {columns: 6, rows: 2}
+        - type: tile
+          entity: input_number.eink_lookahead
+          name: Look ahead
+          icon: mdi:clock-outline
+          features: [{type: numeric-input, style: buttons}]
+          grid_options: {columns: 6, rows: 2}
+        - type: tile
+          entity: input_boolean.eink_condition_only
+          name: Allow forecasts without a percentage
+          icon: mdi:weather-snowy-rainy
+          features_position: inline
+          features: [{type: toggle}]
+          grid_options: {columns: 12, rows: 1}
+        - type: heading
+          heading: Garage
+          icon: mdi:garage
+        - type: tile
+          entity: input_boolean.eink_garage_graph
+          name: Show graph when cold
+          icon: mdi:chart-line
+          features_position: inline
+          features: [{type: toggle}]
+          grid_options: {columns: 12, rows: 1}
+        - type: markdown
+          text_only: true
+          content: >-
+            The graph replaces garage humidity as the temperature falls.
+            Set the return temperature higher so the tile stays steady near
+            the threshold. Both limits use °C.
+        - type: tile
+          entity: input_number.eink_garage_enter
+          name: Show graph
+          icon: mdi:thermometer-chevron-down
+          features: [{type: numeric-input, style: buttons}]
+          grid_options: {columns: 6, rows: 2}
+        - type: tile
+          entity: input_number.eink_garage_exit
+          name: Return
+          icon: mdi:thermometer-chevron-up
+          features: [{type: numeric-input, style: buttons}]
+          grid_options: {columns: 6, rows: 2}
+        - type: tile
+          entity: input_number.eink_garage_hours
+          name: Graph history
+          icon: mdi:history
+          features_position: inline
+          features: [{type: numeric-input, style: buttons}]
+          grid_options: {columns: 12, rows: 1}
+        - type: heading
+          heading: Kitchen
+          icon: mdi:dishwasher
+        - type: tile
+          entity: input_boolean.eink_dishwasher
+          name: Show dishwasher cycle
+          icon: mdi:dishwasher
+          features_position: inline
+          features: [{type: toggle}]
+          grid_options: {columns: 12, rows: 1}
+        - type: tile
+          entity: input_boolean.eink_dishwasher_eta
+          name: Estimated finish time
+          icon: mdi:clock-end
+          features_position: inline
+          features: [{type: toggle}]
+          grid_options: {columns: 12, rows: 1}
+        - type: tile
+          entity: input_number.eink_finish_minutes
+          name: Keep completion visible
+          icon: mdi:timer-check-outline
+          features: [{type: numeric-input, style: slider}]
+          grid_options: {columns: 12, rows: 2}
+    - type: grid
+      cards:
+        - type: heading
+          heading: Plant light
+          icon: mdi:sprout
+        - type: markdown
+          text_only: true
+          content: >-
+            Count time at or above the light threshold from local midnight.
+        - type: tile
+          entity: sensor.eink_bright_today
+          name: Bright today
+          icon: mdi:white-balance-sunny
+          grid_options: {columns: 6, rows: 1}
+        - type: tile
+          entity: sensor.trisensor_illuminance
+          name: Light now
+          icon: mdi:brightness-6
+          grid_options: {columns: 6, rows: 1}
+        - type: tile
+          entity: input_number.eink_plant_lux
+          name: Threshold
+          icon: mdi:brightness-5
+          features: [{type: numeric-input, style: slider}]
+          grid_options: {columns: 6, rows: 2}
+        - type: tile
+          entity: input_number.eink_plant_goal
+          name: Daily goal
+          icon: mdi:target
+          features: [{type: numeric-input, style: buttons}]
+          grid_options: {columns: 6, rows: 2}
+        - type: heading
+          heading: Battery warnings
+          icon: mdi:battery-alert-variant-outline
+        - type: tile
+          entity: input_boolean.eink_batteries
+          name: Show warnings in footer
+          icon: mdi:page-layout-footer
+          features_position: inline
+          features: [{type: toggle}]
+          grid_options: {columns: 12, rows: 1}
+        - type: markdown
+          text_only: true
+          content: >-
+            Show the lowest selected battery and the number of other low
+            batteries. Keep the critical threshold below the low threshold.
+        - type: tile
+          entity: input_number.eink_battery_low
+          name: Low
+          icon: mdi:battery-low
+          features: [{type: numeric-input, style: buttons}]
+          grid_options: {columns: 6, rows: 2}
+        - type: tile
+          entity: input_number.eink_battery_critical
+          name: Critical
+          icon: mdi:battery-alert
+          features: [{type: numeric-input, style: buttons}]
+          grid_options: {columns: 6, rows: 2}
+        - type: heading
+          heading: Monitored devices
+          heading_style: subtitle
+        - type: tile
+          entity: input_boolean.eink_battery_trisensor
+          name: Kitchen TriSensor
+          icon: mdi:motion-sensor
+          features_position: inline
+          features: [{type: toggle}]
+          grid_options: {columns: 12, rows: 1}
+        - type: tile
+          entity: input_boolean.eink_battery_fridge
+          name: Fridge sensor
+          icon: mdi:fridge-outline
+          features_position: inline
+          features: [{type: toggle}]
+          grid_options: {columns: 12, rows: 1}
+        - type: tile
+          entity: input_boolean.eink_battery_front
+          name: Front lock
+          icon: mdi:lock-outline
+          features_position: inline
+          features: [{type: toggle}]
+          grid_options: {columns: 12, rows: 1}
+        - type: tile
+          entity: input_boolean.eink_battery_side
+          name: Side lock
+          icon: mdi:lock-outline
+          features_position: inline
+          features: [{type: toggle}]
+          grid_options: {columns: 12, rows: 1}
+        - type: tile
+          entity: input_boolean.eink_battery_back
+          name: Back door sensor
+          icon: mdi:door
+          features_position: inline
+          features: [{type: toggle}]
+          grid_options: {columns: 12, rows: 1}
+        - type: heading
+          heading: Apply changes
+          icon: mdi:send-outline
+        - type: markdown
+          text_only: true
+          content: >-
+            Rules follow each tile to its new slot. Enable the slot's **Rules**
+            switch in Settings. Publish now or wait for the next scheduled snapshot.
+        - type: shortcut
+          label: Publish now
+          icon: mdi:send-outline
+          tap_action:
+            action: perform-action
+            perform_action: input_button.press
+            target: {entity_id: input_button.eink_publish}
+          grid_options: {columns: 6, rows: 1}
+        - type: shortcut
+          label: Settings
+          icon: mdi:view-dashboard-outline
+          tap_action: {action: navigate, navigation_path: /dashboard-eink/settings}
+          grid_options: {columns: 6, rows: 1}

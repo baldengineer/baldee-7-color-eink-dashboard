@@ -9,13 +9,14 @@
 {% set tracker = 'device_tracker.cmiyc' %}
 {% set known = has_value(tracker) %}
 {% set home = 'zone.home' in (state_attr(tracker, 'in_zones') or []) %}
+{% set ignore_location = is_state('input_boolean.eink_pause_away', 'off') %}
 {% set hold = states('binary_sensor.eink_dashboard_feathers3_neo_updates_paused') %}
 {% set fault = is_state('binary_sensor.eink_dashboard_feathers3_neo_display_fault', 'on') %}
 # FeatherS3 Neo
 **{{ 'Location unavailable' if not known else 'James is home' if home else 'James is away' }}** · {% if hold == 'on' -%}
-  {{ 'Resume pending' if known and home else 'Updates paused' }} · Checks every 15 minutes
+  {{ 'Resume pending' if ignore_location or (known and home) else 'Updates paused' }} · Checks every 15 minutes
 {%- elif hold == 'off' -%}
-  {{ 'Pause pending' if known and not home else 'Updates active' if known and is_state(publisher, 'on') and not fault else 'No pause reported' }} · Checks every minute
+  {{ 'Pause pending' if known and not home and not ignore_location else 'Updates active' if (known or ignore_location) and is_state(publisher, 'on') and not fault else 'No pause reported' }} · Checks every minute
 {%- else -%}
   Waiting for the frame
 {%- endif %}

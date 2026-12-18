@@ -1,0 +1,405 @@
+# Install in place of eink-snapshot.yaml. Both versions use the same retained topic.
+alias: E-paper dashboard snapshot
+description: >-
+  Publish the selected tiles and an explanation of each decision. Respect the
+  away setting on scheduled, manual and test publications.
+mode: restart
+triggers:
+  - trigger: homeassistant
+    event: start
+  - trigger: time_pattern
+    minutes: "/5"
+    id: cadence
+  - trigger: time
+    at: input_datetime.eink_test_until
+  - trigger: state
+    entity_id: input_boolean.eink_pause_away
+    to: ["on", "off"]
+  - trigger: zone.left
+    target:
+      entity_id: device_tracker.cmiyc
+    options:
+      zone: zone.home
+  - trigger: zone.entered
+    target:
+      entity_id: device_tracker.cmiyc
+    options:
+      zone: zone.home
+  - trigger: state
+    entity_id: device_tracker.cmiyc
+    from: ["unknown", "unavailable"]
+    not_to: ["unknown", "unavailable"]
+conditions:
+  - alias: Only filter scheduled runs by the selected interval
+    condition: template
+    value_template: >-
+      {% set interval = states('input_select.eink_interval') | int(15) %}
+      {{ trigger is not defined or trigger.id | default('') != 'cadence'
+         or (trigger.now | default(now())).minute % (interval if interval in [5, 10, 15, 30] else 15) == 0 }}
+actions:
+  - alias: Hold the last frame while away unless explicitly disabled
+    if:
+      - condition: not
+        conditions:
+          - condition: state
+            entity_id: input_boolean.eink_pause_away
+            state: "off"
+          - condition: state
+            entity_id: device_tracker.cmiyc
+            state: [unknown, unavailable]
+      - condition: zone.not_in_zone
+        target:
+          entity_id: device_tracker.cmiyc
+        options:
+          zone: zone.home
+    then:
+      - action: mqtt.publish
+        data:
+          topic: eink/home/v1/snapshot
+          qos: 1
+          retain: true
+          payload: >-
+            {{ {'v': 1, 'ts': as_timestamp(now()) | int, 'paused': true} | to_json }}
+      - action: input_text.set_value
+        target:
+          entity_id: input_text.eink_preview
+        data:
+          value: "{{ now().strftime('%a %-I:%M %p') }} - paused while away"
+      - stop: Leave the panel asleep
+
+  - alias: Keep the last message if location is unknown and pause is enabled
+    condition: or
+    conditions:
+      - condition: state
+        entity_id: input_boolean.eink_pause_away
+        state: "off"
+      - condition: zone.in_zone
+        target:
+          entity_id: device_tracker.cmiyc
+        options:
+          zone: zone.home
+
+  - alias: Look up high and low temperatures
+    action: weather.get_forecasts
+    target:
+      entity_id: weather.home
+    data:
+      type: daily
+    response_variable: daily
+    continue_on_error: true
+
+  - alias: Look up hourly rain and snow
+    action: weather.get_forecasts
+    target:
+      entity_id: weather.home
+    data:
+      type: hourly
+    response_variable: hourly
+    continue_on_error: true
+
+  - alias: Resolve all slots and preview reasons from the same readings
+    variables:
+      rendered: |-
+        {% set sampled = now() %}
+        {% set ts = as_timestamp(sampled) | int %}
+        {% set weather = 'weather.home' %}
+        {% set unit = state_attr(weather, 'temperature_unit') %}
+        {% set days = ((daily | default({}, true)).get(weather) or {}).get('forecast') or [] %}
+        {% set hours = ((hourly | default({}, true)).get(weather) or {}).get('forecast') or [] %}
+
+        {% macro fahrenheit(value, units, returns) %}
+          {% if is_number(value) and units in ['°C', '°F'] %}
+            {% set f = value | float * 1.8 + 32 if units == '°C' else value | float %}
+            {% do returns(f | round(3) if -160 <= f <= 160 else none) %}
+          {% else %}
+            {% do returns(none) %}
+          {% endif %}
+        {% endmacro %}
+        {% set to_f = fahrenheit | as_function %}
+        {% macro forecast(day, returns) %}
+          {% set pair = namespace(values=[none, none]) %}
+          {% for item in days if item is mapping %}
+            {% set stamp = as_datetime(item.get('datetime'), none) %}
+            {% if stamp and as_local(stamp).date() == day %}
+              {% set pair.values = [to_f(item.get('temperature'), unit),
+                                    to_f(item.get('templow'), unit)] %}
+            {% endif %}
+          {% endfor %}
+          {% do returns(pair.values) %}
+        {% endmacro %}
+        {% set high_low = forecast | as_function %}
+        {% macro room_readings(location, returns) %}
+          {% set temp = 'sensor.' ~ location ~ '_temperature' %}
+          {% set rh = states('sensor.' ~ location ~ '_humidity') | float(-1) %}
+          {% do returns([to_f(states(temp), state_attr(temp, 'unit_of_measurement')),
+                         rh | round | int if 0 <= rh <= 100 else none]) %}
+        {% endmacro %}
+        {% set room = room_readings | as_function %}
+        {% set garage = room('garage_baldsense_garage') %}
+        {% set garage_lux = states('sensor.garage_baldsense_garage_estimated_illuminance') %}
+        {% set plant_lux = states('sensor.trisensor_illuminance') %}
+        {% set threshold = states('input_number.eink_plant_lux') | float(3000) %}
+        {% set bright = states('sensor.eink_bright_today') | float(-1) %}
+        {% set goal = states('input_number.eink_plant_goal') | float(8) %}
+
+        {# Enter at or below the cold threshold and stay there until the exit threshold. #}
+        {% set enter = states('input_number.eink_garage_enter') | float(2) %}
+        {% set exit_temp = [enter, states('input_number.eink_garage_exit') | float(4)] | max %}
+        {% set cold = is_state('input_boolean.eink_garage_cold', 'on') %}
+        {% if garage[0] is not none %}
+          {% set cold = garage[0] <= enter * 1.8 + 32 or (cold and garage[0] < exit_temp * 1.8 + 32) %}
+        {% endif %}
+
+        {# Before sunrise, the upcoming day is today, even though the sun is down. #}
+        {% set rise = is_state('sun.sun', 'below_horizon') %}
+        {% set event = states('sensor.sun_next_rising' if rise else 'sensor.sun_next_setting') %}
+        {% set sun = as_datetime(event, none) %}
+        {% set sun = as_local(sun) if sun and as_timestamp(sun) > ts else none %}
+        {% set evening = rise and sun is not none and sun.date() > sampled.date() %}
+
+        {# Use the first contiguous, qualifying window of a single precipitation type.
+           Work in epoch seconds so the repeated fall-back hour is not lost. #}
+        {% set cutoff = states('input_number.eink_rain_probability') | int(40) %}
+        {% set until = ts + states('input_number.eink_lookahead') | int(6) * 3600 %}
+        {% set rain = is_state('input_boolean.eink_rain', 'on') %}
+        {% set snow = is_state('input_boolean.eink_snow', 'on') %}
+        {% set condition_only = is_state('input_boolean.eink_condition_only', 'on') %}
+        {% set wet = namespace(start=none, end=none, snow=false, chance=-1) %}
+        {% for hour in hours if hour is mapping %}
+          {% set start = as_timestamp(hour.get('datetime'), none) %}
+          {% set condition = hour.get('condition') %}
+          {% set chance = hour.get('precipitation_probability') | float(-1) %}
+          {% set frozen = condition in ['snowy', 'snowy-rainy'] %}
+          {% set match = snow if frozen else rain and condition in ['rainy', 'pouring', 'lightning-rainy'] %}
+          {# Met.no supplies weather conditions but no percentage. Never infer a probability from an amount. #}
+          {% set qualifies = cutoff <= chance <= 100 or (condition_only and hour.get('precipitation_probability') is none) %}
+          {% if start is not none and ts - 3600 < start < until and match and qualifies
+                and (wet.start is none or (wet.end == start and wet.snow == frozen)) %}
+            {% set wet.start = start if wet.start is none else wet.start %}
+            {% set wet.end = start + 3600 %}
+            {% set wet.snow = frozen %}
+            {% set wet.chance = [wet.chance, chance | round | int] | max %}
+          {% endif %}
+        {% endfor %}
+        {% set window = none %}
+        {% if wet.start is not none %}
+          {% set first = as_local(as_datetime(wet.start)) %}
+          {% set last = as_local(as_datetime(wet.end)) %}
+          {% set same = first.strftime('%p') == last.strftime('%p') %}
+          {% set window = first.strftime('%-I' if same else '%-I%p') ~ '-' ~ last.strftime('%-I %p') %}
+          {% if first.date() > sampled.date() %}
+            {% set window = first.strftime('%a ') ~ window | replace(' ', '') %}
+            {% if window | length > 12 %}
+              {% set window = window | replace('AM','A') | replace('PM','P') %}
+            {% endif %}
+          {% endif %}
+        {% endif %}
+
+        {# The appliance retains old ETAs when idle. Only the finish event proves completion. #}
+        {% set machine = states('sensor.kitchen_dishwasher_machine_state') %}
+        {% set running = machine == 'run' %}
+        {% set eta = as_timestamp(states('sensor.kitchen_dishwasher_completion_time'), none) %}
+        {% set finish = state_attr('input_datetime.eink_wash_finished', 'timestamp') %}
+        {% set keep = states('input_number.eink_finish_minutes') | int(60) * 60 %}
+        {% set done = machine == 'stop' and is_number(finish) and 0 <= ts - finish | int < keep %}
+        {% set wash = none %}
+        {% if done %}
+          {% set wash = as_local(as_datetime(finish)).strftime('%-I:%M %p') %}
+        {% elif running and is_state('input_boolean.eink_dishwasher_eta', 'on') and eta is not none and eta > ts %}
+          {% set wash = as_local(as_datetime(eta)).strftime('%-I:%M %p') %}
+        {% endif %}
+
+        {# Do not treat a missing or unavailable battery as 0%. #}
+        {% set warnings = namespace(count=0, pct=101, name='', text=none) %}
+        {% if is_state('input_boolean.eink_batteries', 'on') %}
+          {% set low = states('input_number.eink_battery_low') | int(20) %}
+          {% set critical = [low, states('input_number.eink_battery_critical') | int(10)] | min %}
+          {% for key, label, entity in [
+              ('trisensor','TriSensor','sensor.kitchen_trisensor_battery_level'),
+              ('fridge','Fridge','sensor.kitchen_refrigerator_battery'),
+              ('front','Front lock','sensor.touchscreen_deadbolt_z_wave_plus_battery_level'),
+              ('side','Side lock','sensor.stairs_side_lock_battery_level'),
+              ('back','Back door','sensor.sonoff_snzb_04pr2_battery')] %}
+            {% set value = states(entity) | float(-1) %}
+            {% if is_state('input_boolean.eink_battery_' ~ key, 'on') and 0 <= value <= low %}
+              {% set warnings.count = warnings.count + 1 %}
+              {% if value < warnings.pct %}
+                {% set warnings.pct = value %}
+                {% set warnings.name = label %}
+              {% endif %}
+            {% endif %}
+          {% endfor %}
+          {% if warnings.count %}
+            {% set level = 'Critical ' if warnings.pct <= critical else 'Low battery ' %}
+            {% set extra = ' +' ~ (warnings.count - 1) if warnings.count > 1 else '' %}
+            {% set warnings.text = level ~ warnings.name ~ ' ' ~ warnings.pct | round | int ~ '%' ~ extra %}
+          {% endif %}
+        {% endif %}
+
+        {# Each override follows the chosen content, independent of its position. #}
+        {% set defaults = ['Forecast', 'Sun', 'Garage', 'Kitchen', 'Plants', 'Lab'] %}
+        {% set codes = {'Forecast':'today','Today':'today','Tomorrow':'tomorrow','Sun':'sun',
+                        'Garage':'garage','Garage graph':'trend','Kitchen':'kitchen','Plants':'plants',
+                        'Lab':'lab','Precipitation':'precip','Dishwasher':'wash','Blank':'blank'} %}
+        {% set test_until = state_attr('input_datetime.eink_test_until', 'timestamp') | int(0) %}
+        {% set test_tile = states('input_select.eink_test_tile') %}
+        {% set test = states('input_select.eink_test_slot') | int(0) if ts < test_until and test_tile in codes else 0 %}
+        {% set tiles = namespace(ids=[], notes=[sampled.strftime('%a %-I:%M %p')], sample=false) %}
+        {% for i in range(1, 7) %}
+          {% set base = states('input_select.eink_slot_' ~ i) %}
+          {% set name = test_tile if i == test else base if base in codes else defaults[i - 1] %}
+          {% set dynamic = i != test and is_state('input_boolean.eink_dynamic_' ~ i, 'on') %}
+          {% set reason = 'test' if i == test else 'default' %}
+          {% if name == 'Forecast' %}
+            {% if dynamic and evening and is_state('input_boolean.eink_tomorrow', 'on') %}
+              {% set name, reason = 'Tomorrow', 'after sunset' %}
+            {% else %}
+              {% set name = 'Today' %}
+            {% endif %}
+          {% elif name == 'Garage' and dynamic and cold and garage[0] is not none and is_state('input_boolean.eink_garage_graph', 'on') %}
+            {% set name, reason = 'Garage graph', 'cold' %}
+          {% elif name == 'Precipitation' or (name == 'Sun' and dynamic and window) %}
+            {% if window %}
+              {% set name = 'Precipitation' %}
+              {% set reason = ('test ' if i == test else '') ~ (wet.chance ~ '%' if wet.chance >= 0 else 'forecast') %}
+            {% elif i == test %}
+              {% set tiles.sample = true %}
+              {% set reason = 'sample' %}
+            {% else %}
+              {% set name, reason = 'Sun', 'no alert' %}
+            {% endif %}
+          {% elif name == 'Dishwasher' or (name == 'Kitchen' and dynamic and (running or done)
+                      and is_state('input_boolean.eink_dishwasher', 'on')) %}
+            {% if running or done %}
+              {% set name = 'Dishwasher' %}
+              {% set reason = ('test ' if i == test else '') ~ ('finished' if done else 'running') %}
+            {% elif i == test %}
+              {% set tiles.sample = true %}
+              {% set reason = 'sample' %}
+            {% else %}
+              {% set name, reason = 'Kitchen', 'no cycle' %}
+            {% endif %}
+          {% endif %}
+          {% set tiles.ids = tiles.ids + [codes[name]] %}
+          {% set label = ('Sunrise' if rise else 'Sunset') if name == 'Sun' else
+                         ('Snow' if wet.snow or not window else 'Rain') if name == 'Precipitation' else name %}
+          {% set tiles.notes = tiles.notes + [i ~ '. ' ~ label ~ ' - ' ~ reason] %}
+        {% endfor %}
+        {% if test %}
+          {% set flag = 'TEST SAMPLE' if tiles.sample else 'TEST' %}
+          {% set warnings.text = flag ~ (' | ' ~ warnings.text if warnings.text else '') %}
+          {% if tiles.sample and test_tile == 'Precipitation' %}
+            {% set window = '6-9 PM' %}
+            {% set wet.snow = true %}
+          {% elif tiles.sample and test_tile == 'Dishwasher' %}
+            {% set wash = '6:40 PM' %}
+          {% endif %}
+        {% endif %}
+
+        {% set pickups = states('sensor.chicago_cart_pickups').split(', ') %}
+        {% set weekday = sampled.isoweekday() % 7 %}
+        {% set week = namespace(codes='') %}
+        {% for slot in range(7) %}
+          {% set day = sampled.date() + timedelta(days=(slot - weekday) % 7) %}
+          {% set recycle = 'Recycling ' ~ day.isoformat() in pickups %}
+          {% set trash = 'Trash ' ~ day.isoformat() in pickups %}
+          {% set code = 'B' if trash and recycle else 'T' if trash else 'R' if recycle else '.' %}
+          {% set week.codes = week.codes ~ code %}
+        {% endfor %}
+
+        {% macro known_state(entity, returns) %}
+          {% do returns(states(entity) if has_value(entity) else none) %}
+        {% endmacro %}
+        {% set known = known_state | as_function %}
+        {% set positions = {'on':'open', 'off':'closed'} %}
+        {% set packet = {
+          'v': 1, 'ts': ts, 'date': sampled.strftime('%A, %B %-d'),
+          'short_date': sampled.strftime('%b %-d'), 'weekday': weekday, 'week': week.codes,
+          'time': sampled.strftime('%-I:%M %p'), 'footer': warnings.text,
+          'weather': {
+            'condition': known(weather),
+            'temp_f': to_f(state_attr(weather, 'temperature'), unit) if has_value(weather) else none,
+            'today': high_low(sampled.date()),
+            'tomorrow': high_low(sampled.date() + timedelta(days=1))
+          },
+          'rooms': {
+            'kitchen': room('kitchen_baldsense_kitchen'),
+            'lab': room('lab_baldsense_basement'),
+            'garage': garage
+          },
+          'garage_lit': garage_lux | float > 0 if is_number(garage_lux) else none,
+          'doors': {
+            'front': positions.get(states('binary_sensor.living_room_front_door_sensor')),
+            'side': positions.get(states('binary_sensor.stairs_side_door_sensor2')),
+            'back': positions.get(states('binary_sensor.sonoff_snzb_04pr2')),
+            'fridge': positions.get(states('binary_sensor.kitchen_refrigerator'))
+          },
+          'locks': {
+            'front': known('lock.touchscreen_deadbolt_z_wave_plus'),
+            'side': known('lock.stairs_side_lock'),
+            'back': known('lock.kitchen_rear_door')
+          },
+          'lights': {
+            'plants': ('on' if plant_lux | float >= threshold else 'off') if is_number(plant_lux) else none,
+            'i_love_lamp': known('switch.living_room_i_love_lamp')
+          },
+          'ui': {
+            't': tiles.ids, 'sun': sun.strftime('%-I:%M %p') if sun else none, 'rise': rise,
+            'p': window, 'snow': wet.snow, 'w': wash, 'done': done,
+            'm': (bright * 60) | round | int if 0 <= bright <= 25 else none,
+            'g': (goal * 60) | round | int, 'hours': states('input_number.eink_garage_hours') | int(6),
+            'f': is_state('input_select.eink_units', 'Fahrenheit'),
+            'step': {'Whole':4, 'Half':2}.get(states('input_select.eink_precision'), 1),
+            'alt': 'forecast' if is_state('input_select.eink_alternate', 'Forecast') else 'climate'
+          }
+        } %}
+        {{ {'snapshot': packet, 'cold': cold, 'preview': tiles.notes | join('\n')} }}
+
+  - alias: Check location again after the forecast requests
+    condition: or
+    conditions:
+      - condition: state
+        entity_id: input_boolean.eink_pause_away
+        state: "off"
+      - condition: zone.in_zone
+        target:
+          entity_id: device_tracker.cmiyc
+        options:
+          zone: zone.home
+
+  - alias: Publish the compatible snapshot
+    action: mqtt.publish
+    data:
+      topic: eink/home/v1/snapshot
+      qos: 1
+      retain: true
+      payload: "{{ rendered.snapshot | to_json }}"
+
+  - alias: Record the published decisions independently of the last physical refresh
+    action: input_text.set_value
+    target:
+      entity_id: input_text.eink_preview
+    data:
+      value: "{{ rendered.preview }}"
+    continue_on_error: true
+
+  - alias: Store the garage threshold state when it changes
+    choose:
+      - conditions:
+          - "{{ rendered.cold }}"
+          - condition: state
+            entity_id: input_boolean.eink_garage_cold
+            state: "off"
+        sequence:
+          - action: input_boolean.turn_on
+            target:
+              entity_id: input_boolean.eink_garage_cold
+      - conditions:
+          - "{{ not rendered.cold }}"
+          - condition: state
+            entity_id: input_boolean.eink_garage_cold
+            state: "on"
+        sequence:
+          - action: input_boolean.turn_off
+            target:
+              entity_id: input_boolean.eink_garage_cold

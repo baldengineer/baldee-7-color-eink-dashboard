@@ -1,12 +1,12 @@
 # BaldEE 7-Color eInk Dashboard
 
-An Arduino Uno R4 WiFi displays Home Assistant data on a 5.65-inch Waveshare seven-color e-paper module. A weather icon and the outdoor and garage temperatures sit above a six-block grid. The top row shows Front, Side and Back. The bottom row shows Fridge, Plants and I Love Lamp. Optional Modulino sensors add local temperature and humidity, a temperature graph, and knock controls for switching views and refreshing.
+The 5.65-inch Waveshare seven-color display shows Home Assistant data. A weather icon and the outdoor and garage temperatures sit above six configurable tiles. The [adaptive dashboard](home-assistant/adaptive-dashboard.md) starts with the daily forecast, next sun event, garage humidity, kitchen, plant light and lab. Weather, appliance and battery rules can change what appears. Optional Modulino sensors add local temperature and humidity, a temperature graph, and knock controls for switching views and refreshing.
 
 For the 3.3 V boards, follow the wiring and build guide for the [Unexpected Maker FeatherS3 Neo](firmware/FeatherS3Neo/README.md), [Adafruit HUZZAH ESP8266 Feather or breakout](HUZZAH8266.md), or [original Adafruit HUZZAH32](HUZZAH32.md). All use the same Home Assistant snapshot. The instructions below cover the Uno.
 
 For a wall-mounted build, [choose the enclosure for your board](enclosure/README.md). The FeatherS3 Neo and Uno R4 WiFi use different frames and backplates.
 
-At home, Home Assistant publishes a JSON snapshot at startup, on arrival and every 15 minutes. The MQTT broker retains the latest message on `eink/home/v1/snapshot` at QoS 1. The Uno checks in **once a minute** during testing. It requests Wi-Fi shutdown between check-ins and sleeps between local tasks. A new snapshot queues one refresh in 28 strips of 16 rows, followed by panel hibernation.
+At home, Home Assistant publishes a JSON snapshot at startup, on arrival and every 15 minutes by default. The MQTT broker retains the latest message on `eink/home/v1/snapshot` at QoS 1. The Uno checks in **once a minute** during testing. It requests Wi-Fi shutdown between check-ins and sleeps between local tasks. A new snapshot queues one refresh in 28 strips of 16 rows, followed by panel hibernation.
 
 While the [Companion App tracker](home-assistant/README.md#presence-and-display-updates) is outside Home, the frame holds its image and checks for a new snapshot every 15 minutes. Set the tracker in the publisher to your own phone before installing it.
 
@@ -18,7 +18,7 @@ Tap controls require a Modulino Movement sensor mounted to the frame. Tap the fr
 
 | Gesture | What happens |
 | --- | --- |
-| **Double tap** | Switch between the dashboard and Entry Check. The view stays selected until the next double tap or reset. |
+| **Double tap** | Switch between the dashboard and the selected Climate or Forecast view. The original publisher still selects Entry Check. The view stays selected until the next double tap or reset. |
 | **Triple tap** | Refresh the selected view with the latest Home Assistant snapshot and a fresh local reading if Modulino Thermo is connected. This does not request new data from Home Assistant. |
 
 The display ignores single taps and sequences of four or more taps.
@@ -34,7 +34,7 @@ The display ignores single taps and sequences of four or more taps.
    With USB disconnected, daisy-chain [Modulino Thermo](https://docs.arduino.cc/resources/datasheets/ABX00103-datasheet.pdf) and [Modulino Movement](https://docs.arduino.cc/tutorials/modulino-movement/how-movement/) from the Uno's 3.3 V Qwiic connector (`Wire1`). Leave Thermo's address jumper at its factory setting. Mount Movement firmly to the frame and position Thermo where room air can circulate away from the Uno's heat. Either module works independently. The sketch uses the board's Wire library directly.
 
 2. **Prepare the Arduino environment.** Install the Arduino UNO R4 Boards package and the GxEPD2, Adafruit GFX, Adafruit BusIO, ArduinoMqttClient, and ArduinoJson 7 libraries. The board package includes `Arduino_LED_Matrix`. Both the dashboard and the standalone display test use the [last 2 KiB of data flash](#refresh-history) exclusively. Check for other uses of that space before uploading.
-3. **Configure Home Assistant.** Connect the MQTT integration to your broker. Paste [the snapshot automation](home-assistant/eink-snapshot.yaml) into the YAML editor for a single automation. Replace both occurrences of `weather.home` and the sensor, lock and light switch entity IDs with yours. Plants uses `sensor.trisensor_illuminance` from the kitchen TriSensor. The icon shows on at 3,000 lux or above, off below that, and `?` if unavailable. Adjust the cutoff for your sensor placement. Keep the JSON keys used by [the decoder](firmware/HAeInk/Decode.h) unchanged. To rename rooms or entries on screen, edit [Dashboard.h](firmware/HAeInk/Dashboard.h). Save the automation and run its actions once to publish the first snapshot.
+3. **Configure Home Assistant.** Connect the MQTT integration to your broker and follow [the adaptive setup guide](home-assistant/adaptive-dashboard.md). For the original Front, Side, Back, Fridge, Plants and I Love Lamp layout, install [the original snapshot automation](home-assistant/eink-snapshot.yaml) instead. Use only one publisher. Map weather, tracker, sensor, lock and switch entity IDs to your installation. Keep the JSON keys used by [the decoder](firmware/HAeInk/Decode.h) unchanged.
 4. **Configure the Uno.** Copy the entire [HAeInk sketch folder](firmware/HAeInk) to a private location outside the repository and any synced folders. Create `arduino_secrets.h` beside `HAeInk.ino` in that copy. Use the example below and adjust the port and TLS setting for your broker. Keep the header and compiled firmware private.
 
    ```cpp
@@ -61,13 +61,13 @@ On the **HUZZAH32 and FeatherS3 Neo**, battery voltage appears in white above 3.
 
 Wi-Fi check-ins, MQTT diagnostics and local sensor sampling continue during the hold. The thresholds use the unrounded local voltage even when Home Assistant is offline. Invalid readings leave the hold unchanged and the voltage field blank. USB alone can produce a plausible charger voltage, so use battery sensing with a battery connected. The Uno and HUZZAH8266 lack battery sensing and skip this feature.
 
-Chicago, Garage and the frame temperature in the header show Celsius rounded to the nearest quarter degree. For example, 21.2°C displays as 21¼°, 21.5°C as 21½°, 21.8°C as 21¾° and 21.9°C as 22°. Exact ties round away from zero. The six-hour graph still records tenths of a degree.
+Chicago, Garage and the frame temperature in the header default to Celsius rounded to the nearest quarter degree. For example, 21.2°C displays as 21¼°, 21.5°C as 21½°, 21.8°C as 21¾° and 21.9°C as 22°. Exact ties round away from zero. The adaptive settings also offer Fahrenheit, half degrees and whole degrees. The six-hour frame graph still records tenths of a degree Celsius.
 
 The display needs updated firmware to draw fractions. Update the [Home Assistant snapshot automation](home-assistant/eink-snapshot.yaml) to preserve decimal Fahrenheit readings from the outdoor and garage sensors. Either update can go first. Older snapshots still work, but the display cannot recover precision already lost to whole-degree Fahrenheit rounding.
 
 A yellow bulb beside the garage temperature means the garage sensor measured more than 0 lx. The bulb stays hidden in darkness, when the reading is missing or unavailable, and when the snapshot is stale. Older v1 snapshots can omit `garage_lit`.
 
-A red name means the door is open. The lock icon independently shows locked (green) or unlocked (red). Three orange dots mean the lock is moving, and a red warning triangle means it is jammed. A yellow bulb means the light is on. A `?` next to a door name marks an unavailable contact. A `?` in place of an icon marks an unavailable device reading. The panel keeps its last image even without power. Check Home Assistant directly for current states.
+On the original layout, a red name means the door is open. The lock icon independently shows locked (green) or unlocked (red). Three orange dots mean the lock is moving, and a red warning triangle means it is jammed. A yellow bulb means the light is on. A `?` next to a door name marks an unavailable contact. A `?` in place of an icon marks an unavailable device reading. The panel keeps its last image even without power. Check Home Assistant directly for current states.
 
 Entry Check counts confirmed locked deadbolts and shows each door contact separately. The graph stores the latest frame temperature in each 15-minute interval for six hours. It starts with one point after reset. Gaps indicate missing readings. Humidity is the current relative humidity at the frame.
 

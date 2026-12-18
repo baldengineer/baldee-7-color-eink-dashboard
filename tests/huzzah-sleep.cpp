@@ -63,6 +63,12 @@ void wakeGesture(int taps, bool timer, unsigned failures = 0) {
   sample.ts = 1800000000;
   sample.outdoor = -1;  // -1/4 C
   sample.rooms[2][0] = 55;  // 13 3/4 C
+  sample.garageCentiF = 5675;
+  sample.ui.enabled = true;
+  sample.ui.tiles[1] = Tile::Precip;
+  sample.ui.step = 1;
+  sample.ui.hours = 6;
+  strcpy(sample.ui.precip, "6-9 PM");
   sample.garageLit = true;
   strcpy(sample.footer, "Rain expected after 5 PM");
   strcpy(sample.week, "....RT.");
@@ -100,6 +106,9 @@ void wakeGesture(int taps, bool timer, unsigned failures = 0) {
   assert(after.dashboard.mode == Screen::Fresh && !after.dashboard.due(now));
   assert(after.dashboard.sample.outdoor == -1 && after.dashboard.sample.rooms[2][0] == 55);
   assert(after.dashboard.sample.garageLit);
+  assert(after.dashboard.garage.centiF[24] == 5675);
+  assert(after.dashboard.sample.ui.enabled && after.dashboard.sample.ui.tiles[1] == Tile::Precip);
+  assert(!strcmp(after.dashboard.sample.ui.precip, "6-9 PM"));
   assert(!strcmp(after.dashboard.sample.footer, "Rain expected after 5 PM"));
   assert(!strcmp(after.dashboard.sample.week, "....RT.") && after.dashboard.sample.weekday == 3);
   assert(!strcmp(after.dashboard.sample.shortDate, "Dec 16"));

@@ -1,0 +1,43 @@
+alias: eInk display controls
+description: >-
+  Publish the current settings, or temporarily preview one tile. A separate
+  time trigger in the publisher restores normal content after ten minutes.
+mode: restart
+triggers:
+  - trigger: button.pressed
+    target:
+      entity_id: input_button.eink_publish
+    id: publish
+  - trigger: button.pressed
+    target:
+      entity_id: input_button.eink_test
+    id: test
+  - trigger: button.pressed
+    target:
+      entity_id: input_button.eink_cancel_test
+    id: cancel
+actions:
+  - choose:
+      - conditions:
+          - condition: trigger
+            id: test
+        sequence:
+          - action: input_datetime.set_datetime
+            target:
+              entity_id: input_datetime.eink_test_until
+            data:
+              timestamp: "{{ (as_timestamp(now()) | int) + 600 }}"
+      - conditions:
+          - condition: trigger
+            id: cancel
+        sequence:
+          - action: input_datetime.set_datetime
+            target:
+              entity_id: input_datetime.eink_test_until
+            data:
+              datetime: '2001-01-01 00:00:00'
+  - action: automation.trigger
+    target:
+      entity_id: automation.e_paper_dashboard_snapshot
+    data:
+      skip_condition: false

@@ -2,62 +2,10 @@
 
 #include "DashboardState.h"
 #include "FrameClimate.h"
-#include "HeaderValues.h"
+#include "AdaptiveTiles.h"
 #include "WeatherIcon.h"
-#include <Fonts/FreeSans12pt7b.h>
-#include <Fonts/FreeSansBold9pt7b.h>
-#include <Fonts/FreeSansBold12pt7b.h>
-#include <Fonts/FreeSansBold18pt7b.h>
-#include <Fonts/FreeSansBold24pt7b.h>
 
 namespace dashboard {
-
-constexpr auto& small = FreeSansBold9pt7b;
-constexpr auto& body = FreeSans12pt7b;
-constexpr auto& bold = FreeSansBold12pt7b;
-constexpr auto& large = FreeSansBold18pt7b;
-constexpr auto& jumbo = FreeSansBold24pt7b;
-
-struct Bounds {
-  int16_t x, y;
-  uint16_t w, h;
-};
-
-inline Bounds measure(Adafruit_GFX& c, const GFXfont& font, const char* text, int scale = 1) {
-  c.setFont(&font);
-  c.setTextSize(scale);
-  Bounds b;
-  c.getTextBounds(text, 0, 0, &b.x, &b.y, &b.w, &b.h);
-  return b;
-}
-
-enum class Align { Left, Center, Right };
-
-// Align the visible ink, including negative side bearings. Bound unexpected
-// strings to their cells.
-inline void label(Adafruit_GFX& c, const GFXfont& font, const char* text, int x, int baseline,
-                  uint16_t color = GxEPD_BLACK, Align align = Align::Center, int limit = 600) {
-  Bounds b = measure(c, font, text);
-  char clipped[44];
-  if (b.w > limit) {
-    b = measure(c, small, text);
-    if (b.w > limit) {
-      size_t n = strlen(text);
-      if (n > sizeof(clipped) - 4) n = sizeof(clipped) - 4;
-      memcpy(clipped, text, n);
-      do {
-        strcpy(clipped + --n, "...");
-        b = measure(c, small, clipped);
-      } while (n && b.w > limit);
-      text = clipped;
-    }
-  }
-  if (align == Align::Center) x -= b.w / 2;
-  if (align == Align::Right) x -= b.w;
-  c.setCursor(x - b.x, baseline);
-  c.setTextColor(color);
-  c.print(text);
-}
 
 // Fill clockwise from twelve o'clock, one six-degree slice per minute.
 inline void minutePie(Adafruit_GFX& c, int minute) {
@@ -134,25 +82,6 @@ inline void weekRow(Adafruit_GFX& c, const Snapshot& s) {
   label(c, small, s.shortDate, 349, 33, GxEPD_WHITE, Align::Center, 72);
 }
 
-// Stack two ASCII digits over a short rule. The header and the narrowest
-// temperature labels use the built-in 5x7 digits.
-inline void fraction(Adafruit_GFX& c, uint8_t quarters, int x, int y,
-                     const GFXfont* font, uint16_t ink) {
-  const char numerator[] = {quarters == 3 ? '3' : '1', 0};
-  const char denominator[] = {quarters == 2 ? '2' : '4', 0};
-  if (!font) {
-    c.setFont();
-    c.drawChar(x - 2, y - 8, numerator[0], ink, ink, 1);
-    c.drawFastHLine(x - 3, y, 7, ink);
-    c.drawChar(x - 2, y + 2, denominator[0], ink, ink, 1);
-    return;
-  }
-  const Bounds digit = measure(c, *font, "2");
-  label(c, *font, numerator, x, y - 4, ink);
-  c.fillRect(x - digit.w / 2 - 2, y - 1, digit.w + 4, 2, ink);
-  label(c, *font, denominator, x, y + digit.h + 2, ink);
-}
-
 inline void header(Adafruit_GFX& c, const Snapshot& s, Screen mode, int16_t localQuarters,
                    float batteryVoltage) {
   const bool waiting = mode == Screen::Waiting;
@@ -160,18 +89,23 @@ inline void header(Adafruit_GFX& c, const Snapshot& s, Screen mode, int16_t loca
   if (mode == Screen::Fresh && s.week[0]) weekRow(c, s);
   else label(c, bold, waiting ? "Waiting for data" : s.date, 15, 36, GxEPD_WHITE, Align::Left, 358);
   const TemperatureLabel value(localQuarters);
-  const int digits = measure(c, bold, value.whole).w;
   const int extra = value.fraction ? 10 : 0;
-  const int left = 413 - (digits + extra + 9) / 2;
-  label(c, bold, value.whole, left, 36, GxEPD_WHITE, Align::Left);
+  const bool compact = s.ui.enabled && measure(c, bold, value.whole).w + extra > 42;
+  const auto& font = compact ? small : bold;
+  const int digits = measure(c, font, value.whole).w;
+  const int left = (s.ui.enabled ? 419 : 413) - (digits + extra + (s.ui.enabled ? 24 : 9)) / 2;
+  label(c, font, value.whole, left, compact ? 34 : 36, GxEPD_WHITE, Align::Left);
   if (value.fraction) fraction(c, value.fraction, left + digits + 5, 28, nullptr, GxEPD_WHITE);
   const int degree = left + digits + extra + 5;
   c.drawCircle(degree, 22, 3, GxEPD_WHITE);
   c.drawCircle(degree, 22, 2, GxEPD_WHITE);
+  if (s.ui.enabled)
+    label(c, small, s.ui.fahrenheit ? "F" : "C", degree + 6, 35, GxEPD_WHITE, Align::Left);
   char battery[8];
   if (batteryLabel(batteryVoltage, battery)) {
     const uint16_t ink = batteryVoltage <= 3.5f ? GxEPD_RED : GxEPD_WHITE;
-    label(c, bold, battery, 517, 36, ink, Align::Right, 75);
+    if (s.ui.enabled) label(c, small, battery, 521, 34, ink, Align::Right, 63);
+    else label(c, bold, battery, 517, 36, ink, Align::Right, 75);
   }
   const int minute = snapshotMinute(s, mode);
   if (stale) label(c, small, "STALE", 585, 34, GxEPD_RED, Align::Right);
@@ -269,8 +203,6 @@ inline void lightIcon(Adafruit_GFX& c, const char* state, int x, int y) {
   }
 }
 
-constexpr int columnX[] = {105, 300, 495};
-
 inline void weather(Adafruit_GFX& c, const Snapshot& s, Screen mode) {
   for (int x : columnX) c.fillRoundRect(x - 90, 59, 181, 120, 11, GxEPD_WHITE);
   const Icon icon = iconFor(s.condition);
@@ -320,12 +252,6 @@ inline void fridgeIcon(Adafruit_GFX& c, const char* state, int x, int y) {
   }
 }
 
-// x and y locate the icon. Each block reserves the same baseline below it.
-inline void block(Adafruit_GFX& c, int x, int y, const char* name, uint16_t ink = GxEPD_BLACK) {
-  c.fillRoundRect(x - 90, y - 41, 181, 109, 11, GxEPD_WHITE);
-  label(c, bold, name, x, y + 57, ink, Align::Center, 169);
-}
-
 inline void entryRow(Adafruit_GFX& c, const Snapshot& s, int y) {
   static const char* const names[] = {"Front", "Side", "Back"};
   for (int i = 0; i < 3; ++i) {
@@ -352,7 +278,7 @@ inline void statusGrid(Adafruit_GFX& c, const Snapshot& s, const char* footer) {
   if (hasFooter) label(c, bold, footer, 300, 439, GxEPD_WHITE, Align::Center, 570);
 }
 
-inline void climatePanel(Adafruit_GFX& c, const FrameClimate& local) {
+inline void climatePanel(Adafruit_GFX& c, const FrameClimate& local, bool fahrenheit = false) {
   c.fillRoundRect(15, 282, 571, 157, 11, GxEPD_WHITE);
   label(c, small, "Frame temperature", 26, 313, GxEPD_BLACK, Align::Left);
   label(c, small, "Humidity", 509, 313);
@@ -361,7 +287,11 @@ inline void climatePanel(Adafruit_GFX& c, const FrameClimate& local) {
   label(c, jumbo, rh, 509, 398, GxEPD_BLUE);
 
   int low = 32767, high = -32767;
-  for (int value : local.history) {
+  auto tenths = [fahrenheit](int value) {
+    return !fahrenheit || value == kUnknown ? value : int(roundf(value * 1.8f)) + 320;
+  };
+  for (int raw : local.history) {
+    const int value = tenths(raw);
     if (value == kUnknown) continue;
     if (value < low) low = value;
     if (value > high) high = value;
@@ -370,7 +300,7 @@ inline void climatePanel(Adafruit_GFX& c, const FrameClimate& local) {
     label(c, body, "Thermo unavailable", 217, 388);
     return;
   }
-  // Scale to whole degrees with at least a 2 C span. Keep missing slots
+  // Scale to whole degrees with at least a two-degree span. Keep missing slots
   // blank so a disconnected sensor never appears to hold a constant value.
   low = int(floorf(low / 10.0f));
   high = int(ceilf(high / 10.0f));
@@ -387,7 +317,7 @@ inline void climatePanel(Adafruit_GFX& c, const FrameClimate& local) {
   label(c, small, "Now", 395, 429);
   int previousY = 0;
   for (int i = 0; i < FrameClimate::slots; ++i) {
-    const int value = local.history[i];
+    const int value = tenths(local.history[i]);
     if (value == kUnknown) { previousY = 0; continue; }
     const int x = 83 + 13 * i;
     const int y = 398 - (value - low * 10) * 54 / ((high - low) * 10);
@@ -398,6 +328,14 @@ inline void climatePanel(Adafruit_GFX& c, const FrameClimate& local) {
     c.fillCircle(x, y, i == FrameClimate::slots - 1 ? 5 : 2, GxEPD_BLUE);
     previousY = y;
   }
+}
+
+inline void climateView(Adafruit_GFX& c, const Snapshot& s, const FrameClimate& local) {
+  label(c, large, "Home climate", 300, 118, GxEPD_WHITE);
+  roomTile(c, columnX[0], 186, s.rooms[0], "Kitchen");
+  roomTile(c, columnX[1], 186, s.rooms[1], "Lab");
+  roomTile(c, columnX[2], 186, s.rooms[2], "Garage");
+  climatePanel(c, local, s.ui.fahrenheit);
 }
 
 inline void entryView(Adafruit_GFX& c, const Snapshot& s, Screen mode, const FrameClimate& local) {
@@ -489,11 +427,19 @@ inline void drawEmptyBattery(Adafruit_GFX& canvas) {
 // sensors during a frame.
 inline void drawDashboard(Adafruit_GFX& canvas, const Snapshot& sample, Screen mode,
                           View view, const FrameClimate& climate, float batteryVoltage = NAN,
-                          const char* updateFooter = nullptr) {
+                          const char* updateFooter = nullptr, const GarageHistory* garage = nullptr) {
   canvas.fillScreen(GxEPD_BLACK);
-  dashboard::header(canvas, sample, mode, climate.quarterDegreesC(), batteryVoltage);
-  if (!updateFooter && view == View::Entries) {
+  int16_t local = climate.quarterDegreesC();
+  if (sample.ui.enabled && isfinite(climate.celsius))
+    local = sample.ui.quarters(lroundf(climate.celsius * 1800) + 32000L);
+  dashboard::header(canvas, sample, mode, local, batteryVoltage);
+  const bool alternate = !updateFooter && view == View::Entries;
+  if (alternate && !sample.ui.enabled) {
     dashboard::entryView(canvas, sample, mode, climate);
+    return;
+  }
+  if (alternate && !sample.ui.forecastView && mode == Screen::Fresh) {
+    dashboard::climateView(canvas, sample, climate);
     return;
   }
   if (updateFooter && mode != Screen::Fresh)
@@ -505,8 +451,11 @@ inline void drawDashboard(Adafruit_GFX& canvas, const Snapshot& sample, Screen m
     return;
   }
   dashboard::weather(canvas, sample, mode);
-  if (mode == Screen::Fresh) dashboard::statusGrid(canvas, sample, updateFooter ? updateFooter : sample.footer);
-  else dashboard::label(canvas, dashboard::large, "Check Home Assistant", 300, 331, GxEPD_RED);
+  const char* footer = updateFooter ? updateFooter : sample.footer;
+  if (mode != Screen::Fresh)
+    dashboard::label(canvas, dashboard::large, "Check Home Assistant", 300, 331, GxEPD_RED);
+  else if (sample.ui.enabled) dashboard::adaptiveGrid(canvas, sample, garage, footer, alternate);
+  else dashboard::statusGrid(canvas, sample, footer);
 }
 
 inline void drawDashboard(Adafruit_GFX& canvas, const Snapshot& sample, Screen mode) {
@@ -520,5 +469,5 @@ inline void drawFrame(Adafruit_GFX& canvas, const DashboardState& state,
     dashboard::warning(canvas, state.outage(), state.station);
   else
     drawDashboard(canvas, state.sample, state.mode, state.view, climate,
-                  state.batteryVoltage, updateFooter);
+                  state.batteryVoltage, updateFooter, &state.garage);
 }

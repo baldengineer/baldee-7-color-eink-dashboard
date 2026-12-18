@@ -1,0 +1,14 @@
+alias: eInk dishwasher finish
+description: Save the actual finish event even when the dishwasher goes idle between snapshots.
+mode: single
+triggers:
+  - trigger: state
+    entity_id: sensor.kitchen_dishwasher_job_state
+    not_from: [unknown, unavailable]
+    to: finish
+actions:
+  - action: input_datetime.set_datetime
+    target:
+      entity_id: input_datetime.eink_wash_finished
+    data:
+      timestamp: "{{ as_timestamp(now()) | int }}"

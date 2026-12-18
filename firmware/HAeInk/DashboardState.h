@@ -10,9 +10,33 @@ constexpr uint32_t kGuardMs = 180000;
 constexpr uint32_t kManualGuardMs = 30000;
 constexpr uint32_t kDayMs = 24UL * 60 * 60 * 1000;
 
+// The graph follows observation time, not check-in or redraw time. Fill skipped
+// buckets with gaps, including an absence while updates were paused.
+struct GarageHistory {
+  static constexpr int slots = 25;
+  int16_t centiF[slots];
+  uint32_t bucket = 0;
+
+  GarageHistory() {
+    for (auto& value : centiF) value = kUnknown;
+  }
+
+  void record(const Snapshot& sample) {
+    const uint32_t next = sample.ts / 900;
+    const uint32_t offset = next - bucket;
+    if (offset) {
+      for (int i = 0; i < slots; ++i)
+        centiF[i] = i + offset < slots ? centiF[i + offset] : kUnknown;
+      bucket = next;
+    }
+    centiF[slots - 1] = sample.garageCentiF;
+  }
+};
+
 class DashboardState {
  public:
   Snapshot sample{};
+  GarageHistory garage;
   Screen mode = Screen::Waiting;
   View view = View::Dashboard;
   float batteryVoltage = NAN;
@@ -94,6 +118,7 @@ class DashboardState {
       return Verdict::Stale;
     }
     sample = next;
+    garage.record(next);
     mode = Screen::Fresh;
     receivedMs = nowMs;
     validForMs = (kStaleSeconds - age) * 1000UL;

@@ -453,7 +453,7 @@ void serviceMovement() {
   feedback.blink(deferred ? TapFeedback::Cue::Wait : TapFeedback::Cue::Ready);
   if (gesture == Gesture::Triple) Serial.println("Triple tap: refresh requested");
   else Serial.println(dashboardState.view == View::Entries ?
-                      "Double tap: entries selected" : "Double tap: dashboard selected");
+                      "Double tap: alternate selected" : "Double tap: dashboard selected");
 }
 
 bool renderPanel(const char* updateFooter);
@@ -500,7 +500,10 @@ bool renderPanel(const char* updateFooter) {
   else if (batteryLow) Serial.println("View empty battery");
   else if (dashboardState.outage() == Outage::NoWiFi) Serial.println("No WiFi");
   else if (dashboardState.outage() == Outage::NoHomeAssistant) Serial.println("No Home Assistant");
-  else Serial.println(dashboardState.view == View::Entries ? "View entries" : "View dashboard");
+  else if (dashboardState.view == View::Entries && !updateFooter)
+    Serial.println(!dashboardState.sample.ui.enabled ? "View entries" :
+                   dashboardState.sample.ui.forecastView ? "View forecast" : "View climate");
+  else Serial.println(dashboardState.sample.ui.enabled ? "View adaptive dashboard" : "View dashboard");
   Serial.print("Frame ");
   Serial.print(mode == Screen::Fresh ? "FRESH" : mode == Screen::Stale ? "STALE" : "WAITING");
   Serial.print(" ts=");

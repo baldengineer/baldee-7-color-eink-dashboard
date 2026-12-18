@@ -28,7 +28,56 @@ bool readText(JsonVariantConst value, char (&out)[N], bool nullable = true) {
   return true;
 }
 
-inline bool reading(JsonVariantConst value, int16_t& out, bool humidity = false) {
+inline bool readSettings(JsonVariantConst ui, TileSettings& out) {
+  out = TileSettings{};
+  if (ui.isUnbound()) return true;
+  const auto tiles = ui["t"];
+  if (!tiles.is<JsonArrayConst>() || tiles.size() != 6) return false;
+  static const struct { const char* code; Tile tile; } supported[] = {
+    {"today", Tile::Today}, {"tomorrow", Tile::Tomorrow}, {"sun", Tile::Sun},
+    {"precip", Tile::Precip}, {"garage", Tile::Garage}, {"trend", Tile::Trend},
+    {"kitchen", Tile::Kitchen}, {"lab", Tile::Lab}, {"plants", Tile::Plants},
+    {"wash", Tile::Wash}, {"blank", Tile::Blank}
+  };
+  for (int i = 0; i < 6; ++i) {
+    char code[9];
+    if (!readText(tiles[i], code, false)) return false;
+    bool found = false;
+    for (const auto& option : supported) {
+      if (strcmp(code, option.code)) continue;
+      out.tiles[i] = option.tile;
+      found = true;
+      break;
+    }
+    if (!found) return false;
+  }
+  char alternate[9];
+  if (!readText(ui["sun"], out.sun) || !readText(ui["p"], out.precip) ||
+      !readText(ui["w"], out.wash) || !readText(ui["alt"], alternate, false) ||
+      (strcmp(alternate, "climate") && strcmp(alternate, "forecast")) ||
+      !ui["rise"].is<bool>() || !ui["snow"].is<bool>() ||
+      !ui["done"].is<bool>() || !ui["f"].is<bool>()) return false;
+  const auto minutes = ui["m"];
+  if ((!unavailable(minutes) && (!minutes.is<uint16_t>() || minutes > 1500)) ||
+      !ui["g"].is<uint16_t>() || ui["g"] > 1440 ||
+      !ui["hours"].is<uint8_t>() || ui["hours"] < 1 || ui["hours"] > 6 ||
+      !ui["step"].is<uint8_t>() || (ui["step"] != 1 && ui["step"] != 2 && ui["step"] != 4))
+    return false;
+  out.rise = ui["rise"];
+  out.snow = ui["snow"];
+  out.done = ui["done"];
+  out.fahrenheit = ui["f"];
+  out.forecastView = !strcmp(alternate, "forecast");
+  out.minutes = minutes | kUnknown;
+  out.goal = ui["g"];
+  out.hours = ui["hours"];
+  out.step = ui["step"];
+  out.enabled = true;
+  return true;
+}
+
+inline bool reading(JsonVariantConst value, int16_t& out, const TileSettings& ui,
+                    bool humidity = false) {
   if (unavailable(value)) {
     out = kUnknown;
     return true;
@@ -39,17 +88,15 @@ inline bool reading(JsonVariantConst value, int16_t& out, bool humidity = false)
   if (humidity) {
     out = int16_t(roundf(n));
   } else {
-    // One quarter of a degree C is 0.450 F. Use the publisher's thousandths
-    // so binary float error at a midpoint cannot change which way we round.
-    const long delta = lroundf(n * 1000) - 32000;
-    out = int16_t((delta + (delta < 0 ? -225 : 225)) / 450);
+    out = ui.quarters(lroundf(n * 1000));
   }
   return true;
 }
 
-inline bool pair(JsonVariantConst values, int16_t (&out)[2], bool room = false) {
+inline bool pair(JsonVariantConst values, int16_t (&out)[2], const TileSettings& ui,
+                 bool room = false) {
   return values.is<JsonArrayConst>() && values.size() == 2 &&
-         reading(values[0], out[0]) && reading(values[1], out[1], room);
+         reading(values[0], out[0], ui) && reading(values[1], out[1], ui, room);
 }
 
 inline bool door(JsonVariantConst state, char (&out)[7]) {
@@ -116,6 +163,10 @@ inline bool decodeSnapshot(const uint8_t* payload, size_t length, Snapshot& out)
   }
   out.ts = ts;
   out.paused = false;
+  if (!readSettings(data["ui"], out.ui) ||
+      !pair(rooms["garage"], out.rooms[2], out.ui, true)) return false;
+  out.garageCentiF = out.rooms[2][0] == kUnknown ? kUnknown :
+                     int16_t(lroundf(rooms["garage"][0].as<float>() * 100));
   // Older v1 publishers omit the field. Both missing and null hide the bulb.
   const auto lit = data["garage_lit"];
   if (!lit.isNull() && !lit.is<bool>()) return false;
@@ -137,10 +188,11 @@ inline bool decodeSnapshot(const uint8_t* payload, size_t length, Snapshot& out)
     if (!data["short_date"].isNull() && !readText(data["short_date"], out.shortDate)) return false;
   }
   return readText(data["date"], out.date, false) && readText(data["time"], out.time, false) &&
-         readText(weather["condition"], out.condition) && reading(weather["temp_f"], out.outdoor) &&
-         pair(weather["today"], out.forecast[0]) && pair(weather["tomorrow"], out.forecast[1]) &&
-         pair(rooms["kitchen"], out.rooms[0], true) && pair(rooms["lab"], out.rooms[1], true) &&
-         pair(rooms["garage"], out.rooms[2], true) &&
+         readText(weather["condition"], out.condition) && reading(weather["temp_f"], out.outdoor, out.ui) &&
+         pair(weather["today"], out.forecast[0], out.ui) &&
+         pair(weather["tomorrow"], out.forecast[1], out.ui) &&
+         pair(rooms["kitchen"], out.rooms[0], out.ui, true) &&
+         pair(rooms["lab"], out.rooms[1], out.ui, true) &&
          door(doors["front"], out.doors[0]) && door(doors["side"], out.doors[1]) &&
          extraStates(doors, data["lights"], out) &&
          lock(locks["front"], out.locks[0]) && lock(locks["side"], out.locks[1]) &&
