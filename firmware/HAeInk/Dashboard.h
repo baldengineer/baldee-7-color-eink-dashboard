@@ -3,6 +3,7 @@
 #include "DashboardState.h"
 #include "FrameClimate.h"
 #include "AdaptiveTiles.h"
+#include "TemperatureDigits.h"
 #include "WeatherIcon.h"
 
 namespace dashboard {
@@ -137,9 +138,10 @@ inline void temperature(Adafruit_GFX& c, int16_t quarters, int x, int y, int wid
     c.fillCircle(center + 26, y - 21, 5, GxEPD_WHITE);
     return;
   }
-  Bounds b = measure(c, jumbo, value.whole, 2);
+  // Use native pixels at each size, including the narrower garage layout.
+  Bounds b = measure(c, weatherDigits, value.whole);
   const bool compact = b.w + 30 > width;
-  if (compact) b = measure(c, large, value.whole, 2);
+  if (compact) b = measure(c, compactDigits, value.whole);
   const bool smallest = b.w + 22 > width;
   if (smallest) b = measure(c, jumbo, value.whole);
   const int radius = smallest ? 6 : compact ? 8 : 11;
