@@ -349,8 +349,10 @@ void setup() {
   if (power::sleepCpu) processor.begin();
   bool resumed = false;
 #if HA_EINK_ESP32
+  const auto resetReason = esp_reset_reason();
   const auto cause = esp_sleep_get_wakeup_cause();
-  const bool deepWake = cause == ESP_SLEEP_WAKEUP_TIMER || cause == ESP_SLEEP_WAKEUP_EXT0;
+  const bool deepWake = resetReason == ESP_RST_DEEPSLEEP &&
+                        (cause == ESP_SLEEP_WAKEUP_TIMER || cause == ESP_SLEEP_WAKEUP_EXT0);
   if (!deepWake) processor.sleepFor(2000);
 #else
   processor.sleepFor(2000);
@@ -394,6 +396,10 @@ void setup() {
   if (!resumed) {
     session.savedSleep = bound;
 #if HA_EINK_ESP32
+    // A normal timer or tap wake restores the previous reason with the session.
+    snprintf(diagnostics.resetReason, sizeof(diagnostics.resetReason), "%s", resetReasonName(resetReason));
+    Serial.print("Reset reason: ");
+    Serial.println(diagnostics.resetReason);
     if (refreshHistory.batteryFrame()) dashboardState.restoreBatteryFrame();
 #endif
     switch (status) {

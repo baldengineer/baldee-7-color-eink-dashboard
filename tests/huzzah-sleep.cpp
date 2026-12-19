@@ -85,6 +85,7 @@ void wakeGesture(int taps, bool timer, unsigned failures = 0) {
   before.discoveryPending = false;
   before.diagnostics.tick(1000, Screen::Fresh);
   before.diagnostics.refreshed(sample.ts, 19500);
+  strcpy(before.diagnostics.resetReason, "Brownout");
 
   deepSleep::Checkpoint record{};
   record.save(before, imu, 1000, rtc, 30000);
@@ -97,6 +98,7 @@ void wakeGesture(int taps, bool timer, unsigned failures = 0) {
   Wire.failuresLeft = failures;
   uint32_t offset = 0;
   assert(record.restore(after, movement, offset, 60, rtc + elapsed, timer));
+  assert(!strcmp(after.diagnostics.resetReason, "Brownout"));
   auto& stats = after.diagnostics.movement;
   movement.track(stats);
   assert(stats.int1Wakes == (timer ? 0U : 1U));

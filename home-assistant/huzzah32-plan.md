@@ -23,7 +23,7 @@ The existing MQTT device **eInk Dashboard** has ten enabled entities. A search f
 
 ## 2. Verify discovery and decide what to display
 
-Find **eInk Dashboard HUZZAH32** under **Settings → Devices & services → MQTT → Devices**. Confirm the model is **Adafruit HUZZAH32 ESP32 Feather** and the Uno remains a separate device. Expect **14 sensors and three binary sensors** on the Feather. Use the actual entity IDs assigned by Home Assistant. Match them by the `eink-<mac>_<key>` unique IDs from [Diagnostics.h](../firmware/HAeInk/Diagnostics.h).
+Find **eInk Dashboard HUZZAH32** under **Settings → Devices & services → MQTT → Devices**. Confirm the model is **Adafruit HUZZAH32 ESP32 Feather** and the Uno remains a separate device. Expect **15 sensors and four binary sensors** on the Feather. Use the actual entity IDs assigned by Home Assistant. Match them by the `eink-<mac>_<key>` unique IDs from [Diagnostics.h](../firmware/HAeInk/Diagnostics.h).
 
 | Existing Uno entity | Feather key | Action |
 | --- | --- | --- |
@@ -32,6 +32,7 @@ Find **eInk Dashboard HUZZAH32** under **Settings → Devices & services → MQT
 | — | `battery_v` | Feather only. Check **Battery voltage** in volts against a meter across BAT and GND during check-in |
 | `sensor.eink_dashboard_wi_fi_signal` | `rssi` | Check reception in the intended location |
 | `sensor.eink_dashboard_uptime` | `uptime_s` | Should increase across deep and light sleep |
+| — | `reset_reason` | ESP32 Feathers only. Check **Reset reason** after a restart. A normal timer or tap wake preserves the previous value. |
 | `sensor.eink_dashboard_free_memory` | `free_bytes` | Label as Free heap. Establish a new baseline before setting thresholds |
 | `sensor.eink_dashboard_last_display_refresh` | `last_refresh` | Check after a successful frame and the next check-in |
 | `sensor.eink_dashboard_refresh_duration` | `refresh_ms` | Compare the panel refresh step in milliseconds |

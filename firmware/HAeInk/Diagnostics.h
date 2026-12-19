@@ -18,7 +18,9 @@ struct Diagnostics {
   char configTopic[56], stateTopic[56], availabilityTopic[56];
   static constexpr uint32_t intervalMs = power::updateSeconds * 1000UL;
 #if HA_EINK_ESP32
-  static constexpr size_t configSize = 4864, stateSize = 448;
+  static constexpr size_t configSize = 5120, stateSize = 512;
+  // The session is copied into RTC memory across sleep. Own the text.
+  char resetReason[20] = "Unknown";
   TapDiagnostics movement{};
 #else
   static constexpr size_t configSize = 3200, stateSize = 256;
@@ -70,6 +72,7 @@ struct Diagnostics {
       {"humidity", "Frame humidity", "humidity", "%", false},
 #if HA_EINK_ESP32
       {"battery_v", "Battery voltage", "voltage", "V"},
+      {"reset_reason", "Reset reason", nullptr, nullptr},
       {"int1_wakes", "INT1 wakes", nullptr, nullptr, true, Kind::Counter},
       {"tap_read_errors", "Tap read errors", nullptr, nullptr, true, Kind::Counter},
       {"tap_read_recoveries", "Tap read recoveries", nullptr, nullptr, true, Kind::Counter},
@@ -145,6 +148,7 @@ struct Diagnostics {
     if (humidity >= 0 && humidity <= 100) doc["humidity"] = roundf(humidity * 10) / 10;
 #if HA_EINK_ESP32
     (void)celsius;  // Both Feathers report battery voltage instead.
+    doc["reset_reason"] = resetReason;
     doc["battery_v"] = nullptr;
     if (plausibleBatteryVoltage(batteryVoltage))
       doc["battery_v"] = roundf(batteryVoltage * 100) / 100;

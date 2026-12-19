@@ -31,6 +31,12 @@ Plug optional Modulino Thermo and Movement into STEMMA QT (`Wire`, SDA 8, SCL 9)
 
 In Home Assistant, open **eInk Dashboard FeatherS3 Neo → Diagnostic** and compare **INT1 wakes**, **Detected taps** and the three read counters across check-ins. The firmware retries failed tap-source reads after 2 ms and 5 ms. **Movement mode** shows whether interrupt wake is enabled, and **INT1 high** samples A1 during reporting. See the [tap diagnostics table](../../home-assistant/huzzah32-plan.md#tap-diagnostics) for the counter definitions and a single-tap test.
 
+### Reset diagnosis
+
+Open **eInk Dashboard FeatherS3 Neo → Diagnostic → Reset reason** in Home Assistant. Check its history alongside **Uptime** and **Battery voltage**. Each check-in reports the cause of the most recent restart. Normal timer and tap wakes preserve it. **Sleep recovery** means the controller woke from deep sleep without a usable saved session.
+
+**Brownout** means the ESP32-S3 reported a brownout reset. **Power glitch** is a separate [Espressif reset reason](https://docs.espressif.com/projects/esp-idf/en/stable/esp32s3/api-reference/system/misc_system_api.html#_CPPv418esp_reset_reason_t). **Power on** can follow a complete loss of supply. Low voltage can also pause the display without resetting the controller. A reset that happens before the next MQTT check-in can replace an earlier cause before Home Assistant sees it.
+
 ## Build and upload
 
 1. Install Espressif's **esp32** platform (tested with 3.3.11) and GxEPD2, Adafruit GFX, Adafruit BusIO, ArduinoMqttClient and ArduinoJson 7.

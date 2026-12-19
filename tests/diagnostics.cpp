@@ -31,7 +31,7 @@ int main() {
   assert(discovery["components"]["mcu_c"].isUnbound());
   assert(discovery["components"]["battery_v"].isUnbound());
 #elif HA_EINK_ESP32
-  constexpr size_t count = 18;
+  constexpr size_t count = 19;
 #if defined(ARDUINO_FEATHERS3NEO)
   assert(discovery["device"]["name"] == "eInk Dashboard FeatherS3 Neo");
   assert(discovery["device"]["model"] == "Unexpected Maker FeatherS3 Neo");
@@ -110,12 +110,19 @@ int main() {
     assert(entity["device_class"].isUnbound() && entity["unit_of_measurement"].isUnbound());
     assert(state[key] == 0);
   }
-  for (const char* key : {"movement_mode", "int1_high"}) {
+  for (const char* key : {"movement_mode", "int1_high", "reset_reason"}) {
     JsonVariantConst entity = discovery["components"][key];
     assert(entity["device_class"].isUnbound() && entity["state_class"].isUnbound());
   }
   assert(state["movement_mode"] == "missing" && state["int1_high"].isNull());
+  assert(discovery["components"]["reset_reason"]["name"] == "Reset reason");
+  assert(discovery["components"]["reset_reason"]["platform"] == "sensor");
+  assert(state["reset_reason"] == "Unknown");
+  strcpy(d.resetReason, "Brownout");
+  read(NAN, 0);
+  assert(state["reset_reason"] == "Brownout" && state["fault"] == "OFF");
 #else
+  assert(discovery["components"]["reset_reason"].isUnbound() && state["reset_reason"].isUnbound());
   assert(discovery["components"]["int1_wakes"].isUnbound());
   assert(state["movement_mode"].isUnbound() && state["int1_high"].isUnbound());
 #endif
@@ -206,12 +213,14 @@ int main() {
 #if HA_EINK_ESP32
   // Exercise the largest counter widths alongside a full timestamp and readings.
   d.movement.int1Wakes = UINT32_MAX;
+  strcpy(d.resetReason, "Interrupt watchdog");
   d.movement.readErrors = UINT32_MAX - 1;
   d.movement.readRecoveries = UINT32_MAX - 2;
   d.movement.readFailures = UINT32_MAX - 3;
   d.movement.taps = UINT32_MAX - 4;
   d.refreshed(1704067200, UINT32_MAX);
   read(NAN, -127, -39.8f, 99.9f, 4.19f);
+  assert(state["reset_reason"] == "Interrupt watchdog");
   assert(state["int1_wakes"] == UINT32_MAX);
   assert(state["tap_read_errors"] == UINT32_MAX - 1);
   assert(state["tap_read_recoveries"] == UINT32_MAX - 2);
