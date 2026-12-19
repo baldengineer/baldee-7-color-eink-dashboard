@@ -307,6 +307,20 @@ int main() {
   hold.paused = true;
   dashboardState.accept(hold, epoch, nowMs);
   assert(run() == Result::Continue && reports.back().reason == "paused" && !preflights && !draws);
+
+  // The installer must take its own reading even after a good MQTT report.
+  // 3.599 V would display as 3.60 V. Only the actual low should set the latch.
+  for (float sample : {2.9197f, NAN, 3.599f}) {
+    fresh();
+    dashboardState.observeBattery(4.06f);
+    volts = sample;
+    assert(run() == Result::Continue && reports.back().reason == "power");
+    assert(!preflights && !draws && !downloads && !switches);
+    assert(dashboardState.batteryLow() == (sample <= 3.4f));
+    assert(isnan(sample) ? isnan(dashboardState.batteryVoltage)
+                         : dashboardState.batteryVoltage == sample);
+  }
+
   fresh();
   Serial.input = "ota min 3.70\r\n";
   serialInput();

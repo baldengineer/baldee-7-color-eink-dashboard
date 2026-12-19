@@ -11,29 +11,90 @@ constexpr uint8_t VBAT_SENSE = 2, batteryPin = VBAT_SENSE;
 constexpr uint32_t fullMv = 1116, lowMv = 957, highMv = 1010;
 constexpr uint32_t minMv = 665, maxMv = 1196, maxSpreadMv = 79;
 constexpr uint32_t emptyMv = 903, resumeMv = 931;
+constexpr uint32_t dipMv = 776, secondDipMv = 779;
 #else
 constexpr uint8_t A13 = 35;
 constexpr uint8_t batteryPin = A13;
 constexpr uint32_t fullMv = 2100, lowMv = 1800, highMv = 1900;
 constexpr uint32_t minMv = 1250, maxMv = 2250, maxSpreadMv = 150;
 constexpr uint32_t emptyMv = 1700, resumeMv = 1750;
+constexpr uint32_t dipMv = 1460, secondDipMv = 1465;
 #endif
 uint32_t readings[16];
-unsigned calls = 0;
+unsigned calls = 0, delays = 0;
 
 uint32_t analogReadMilliVolts(uint8_t pin) {
-  assert(pin == batteryPin && calls < 16);
+  assert(pin == batteryPin && calls < 16 && delays == calls);
   return readings[calls++];
 }
 
-void delay(unsigned ms) { assert(ms == 1); }
+void delay(unsigned ms) {
+  assert(ms == 1 && calls == delays + 1);
+  ++delays;
+}
 
 #include "../firmware/HAeInk/HuzzahBattery.h"
 #include "../firmware/HAeInk/DashboardState.h"
 
 void fillSamples(uint32_t mv) {
-  calls = 0;
+  calls = delays = 0;
   for (auto& sample : readings) sample = mv;
+}
+
+float readBurst(unsigned expectedCalls = 16) {
+  const float volts = readBatteryVoltage();
+  assert(calls == expectedCalls && delays == expectedCalls - 1);
+  return volts;
+}
+
+void intermittentLow() {
+  DashboardState state;
+  fillSamples(fullMv);
+  state.observeBattery(readBurst());
+  for (unsigned i = 0; i < 16; ++i) {
+    // Both levels are plausible. The spread check rejects the completed burst.
+    fillSamples(fullMv);
+    readings[i] = dipMv;
+    state.observeBattery(readBurst());
+    assert(isnan(state.batteryVoltage) && !state.batteryLow());
+
+    // A zero from the ADC API aborts immediately, even on the first call.
+    fillSamples(fullMv);
+    readings[i] = 0;
+    state.observeBattery(readBurst(i + 1));
+    assert(isnan(state.batteryVoltage) && !state.batteryLow());
+  }
+
+  // If conversion 1 loads the divider for conversions 2-16, the step
+  // should fail the spread check. A subsequent all-low burst can pass.
+  fillSamples(dipMv);
+  readings[0] = fullMv;
+  state.observeBattery(readBurst());
+  assert(isnan(state.batteryVoltage) && !state.batteryLow());
+
+  // A coherent low burst looks just like a genuinely depleted cell.
+  for (auto mv : {dipMv, secondDipMv}) {
+    fillSamples(mv);
+    state.observeBattery(readBurst());
+    assert(state.batteryLow());
+    assert(roundf(state.batteryVoltage * 100) == (mv == dipMv ? 292 : 293));
+  }
+  // Identical conversions aren't required. This ramp has the same mean.
+  fillSamples(dipMv);
+  for (unsigned i = 0; i < 16; ++i) readings[i] = dipMv - 15 + 2 * i;
+  state.observeBattery(readBurst());
+  assert(roundf(state.batteryVoltage * 100) == 292 && state.batteryLow());
+
+  fillSamples(fullMv);
+  readings[8] = 0;
+  state.observeBattery(readBurst(9));
+  assert(isnan(state.batteryVoltage) && state.batteryLow());
+  fillSamples(resumeMv - 1);
+  state.observeBattery(readBurst());
+  assert(state.batteryLow());
+  fillSamples(resumeMv);
+  state.observeBattery(readBurst());
+  assert(!state.batteryLow());
 }
 
 void panelHold() {
@@ -84,36 +145,37 @@ void panelHold() {
 
 int main() {
   panelHold();
+  intermittentLow();
   // Check the adjacent ADC readings on either side of both thresholds.
   DashboardState state;
   for (auto mv : {emptyMv + 1, emptyMv, resumeMv - 1, resumeMv}) {
     fillSamples(mv);
-    state.observeBattery(readBatteryVoltage());
+    state.observeBattery(readBurst());
     assert(state.batteryLow() == (mv == emptyMv || mv == resumeMv - 1));
   }
   // Allow half an ADC millivolt of rounding, referred to the battery.
   fillSamples(fullMv);
-  assert(fabsf(readBatteryVoltage() - 4.2f) < 0.002f && calls == 16);
+  assert(fabsf(readBurst() - 4.2f) < 0.002f);
   fillSamples(lowMv);
   for (unsigned i = 0; i < 8; ++i) readings[i] = highMv;
-  assert(fabsf(readBatteryVoltage() - 3.7f) < 0.002f && calls == 16);
+  assert(fabsf(readBurst() - 3.7f) < 0.002f);
 
   fillSamples(lowMv);
   readings[15] += maxSpreadMv;
-  assert(isfinite(readBatteryVoltage()));
+  assert(isfinite(readBurst()));
   fillSamples(lowMv);
   readings[15] += maxSpreadMv + 1;  // Just beyond the 300 mV battery limit.
-  assert(isnan(readBatteryVoltage()));
+  assert(isnan(readBurst()));
   for (auto bad : {0u, minMv - 1, maxMv + 1, 3100u}) {
     fillSamples(bad);
-    assert(isnan(readBatteryVoltage()));
+    assert(isnan(readBurst(1)));
   }
   for (auto limit : {minMv, maxMv}) {
     fillSamples(limit);
-    assert(isfinite(readBatteryVoltage()));
+    assert(isfinite(readBurst()));
     fillSamples(limit);
     readings[8] = limit == minMv ? minMv - 1 : maxMv + 1;
-    assert(isnan(readBatteryVoltage()));
+    assert(isnan(readBurst(9)));
   }
   std::puts("ESP32 battery voltage tests passed.");
 }
