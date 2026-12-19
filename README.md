@@ -18,7 +18,7 @@ Tap controls require a Modulino Movement sensor mounted to the frame. Tap the fr
 
 | Gesture | What happens |
 | --- | --- |
-| **Double tap** | Switch between the dashboard and the selected Climate or Forecast view. The original publisher still selects Entry Check. The view stays selected until the next double tap or reset. |
+| **Double tap** | Switch between the dashboard and Forecast. The original publisher still selects Entry Check. The view stays selected until the next double tap or reset. |
 | **Triple tap** | Refresh the selected view with the latest Home Assistant snapshot and a fresh local reading if Modulino Thermo is connected. This does not request new data from Home Assistant. |
 
 The display ignores single taps and sequences of four or more taps.
@@ -54,6 +54,8 @@ The display ignores single taps and sequences of four or more taps.
 **After a long power outage, the first verified snapshot can draw immediately.** The Uno uses network time and the saved panel sleep time to work out how much of the refresh interval remains. Without reliable timing, the waits start at boot. If no verified snapshot arrives, the previous image stays visible for three minutes before the automatic warning, unless you request an earlier redraw by tapping. A full update took about 19 seconds on the bench.
 
 Both views use a black background with white badges. The top bar shows Sunday through Saturday, with a yellow underline below today. The [Home Assistant snapshot](home-assistant/README.md) supplies the next seven days of pickups. Bin icons replace the weekday letters on a black tile for trash or a blue tile for recycling. A split box means both.
+
+With **Rules** enabled, the **Lab** tile shows **Idle** when OctoPrint connects to the 3D printer. During a print it shows the estimated time left, such as **1h 25m**. Lab returns when the printer disconnects. Use [eInk Settings](home-assistant/adaptive-dashboard.md) to move or test the badge.
 
 The **Date** tile shows the local month and day, such as **Dec 18**. The frame temperature and battery voltage share the same font size beside the weekday boxes. The small circle fills clockwise from the top by one sixtieth for each minute past the hour in the Home Assistant snapshot. It is empty on the hour, a quarter full at :15 and half full at :30.
 

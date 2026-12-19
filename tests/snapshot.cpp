@@ -20,7 +20,8 @@ static void testAdaptive(JsonDocument data) {
     serializeJson(data, packet);
     return decodeSnapshot(reinterpret_cast<const uint8_t*>(packet.data()), packet.size(), s);
   };
-  assert(decode() && s.ui.enabled && !s.ui.forecastView && !s.ui.fahrenheit);
+  // A retained snapshot may still request the retired climate view.
+  assert(decode() && s.ui.enabled && !s.ui.fahrenheit);
   assert(s.ui.tiles[0] == Tile::Tomorrow && s.ui.tiles[1] == Tile::Precip &&
          s.ui.tiles[2] == Tile::Trend && s.ui.tiles[3] == Tile::Wash &&
          s.ui.tiles[4] == Tile::Plants && s.ui.tiles[5] == Tile::Lab);
@@ -50,7 +51,27 @@ static void testAdaptive(JsonDocument data) {
   settings["alt"] = "forecast";
   settings["done"] = true;
   settings["p"] = "Sat 11A-12P";
-  assert(decode() && s.ui.forecastView && s.ui.done && s.ui.minutes == 1500);
+  assert(decode() && s.ui.done && s.ui.minutes == 1500);
+
+  settings["t"][5] = "printer";
+  assert(!decode());  // A selected printer needs either a state or a duration.
+  for (int minutes : {1, 85, 65535}) {
+    settings["printer"] = minutes;
+    assert(decode() && s.ui.tiles[5] == Tile::Printer &&
+           s.ui.printer == PrinterState::Printing && s.ui.printMinutes == minutes);
+  }
+  settings["printer"] = "printing";
+  assert(decode() && s.ui.printer == PrinterState::Printing && !s.ui.printMinutes);
+  settings["printer"] = "idle";
+  assert(decode() && s.ui.printer == PrinterState::Idle);
+  settings["printer"] = "paused";
+  assert(decode() && s.ui.printer == PrinterState::Paused);
+  settings["printer"] = "error";
+  assert(decode() && s.ui.printer == PrinterState::Error);
+  settings["t"][5] = "lab";
+  settings.remove("printer");
+  assert(decode() && s.ui.printer == PrinterState::None && !s.ui.printMinutes);
+
   for (const char* invalid : {
       R"({"t":["sun"]})", R"({"t":["sun","wash","lab","sun","trend","today","lab"]})",
       R"({"t":["bad","sun","wash","lab","kitchen","today"]})",
@@ -59,6 +80,9 @@ static void testAdaptive(JsonDocument data) {
       R"({"hours":0})", R"({"hours":7})", R"({"hours":1.5})",
       R"({"m":-1})", R"({"m":1501})", R"({"g":1441})", R"({"g":null})",
       R"({"rise":null})", R"({"done":1})", R"({"snow":"true"})",
+      R"({"printer":null})", R"({"printer":true})", R"({"printer":"unknown"})",
+      R"({"printer":"85"})", R"({"printer":1.5})", R"({"printer":0})",
+      R"({"printer":-1})", R"({"printer":65536})",
       R"({"alt":"unknown"})", R"({"f":"false"})"}) {
     JsonDocument bad;
     assert(!deserializeJson(bad, invalid));
@@ -66,7 +90,8 @@ static void testAdaptive(JsonDocument data) {
       const char* key = entry.key().c_str();
       settings[key] = entry.value();
       assert(!decode());
-      settings[key] = ui[key];
+      if (ui[key].isUnbound()) settings.remove(key);
+      else settings[key] = ui[key];
     }
   }
 
@@ -89,6 +114,7 @@ static void testAdaptive(JsonDocument data) {
   // Exercise maximum strings, the independent payload limit, and a downgrade.
   for (const char* k : {"sun", "p", "w"}) settings[k] = std::string(12, 'x');
   for (int i = 0; i < 6; ++i) settings["t"][i] = "tomorrow";
+  settings["printer"] = "printing";
   data["footer"] = std::string(47, 'x');
   data["date"] = std::string(40, 'x');
   data["time"] = std::string(16, 'x');

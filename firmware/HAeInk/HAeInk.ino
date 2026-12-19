@@ -501,8 +501,7 @@ bool renderPanel(const char* updateFooter) {
   else if (dashboardState.outage() == Outage::NoWiFi) Serial.println("No WiFi");
   else if (dashboardState.outage() == Outage::NoHomeAssistant) Serial.println("No Home Assistant");
   else if (dashboardState.view == View::Entries && !updateFooter)
-    Serial.println(!dashboardState.sample.ui.enabled ? "View entries" :
-                   dashboardState.sample.ui.forecastView ? "View forecast" : "View climate");
+    Serial.println(dashboardState.sample.ui.enabled ? "View forecast" : "View entries");
   else Serial.println(dashboardState.sample.ui.enabled ? "View adaptive dashboard" : "View dashboard");
   Serial.print("Frame ");
   Serial.print(mode == Screen::Fresh ? "FRESH" : mode == Screen::Stale ? "STALE" : "WAITING");

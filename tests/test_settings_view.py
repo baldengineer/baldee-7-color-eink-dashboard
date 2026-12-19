@@ -106,6 +106,10 @@ class SettingsViewTest(unittest.TestCase):
 
     def test_helper_defaults_and_light_threshold(self):
         manifest = load("eink-helpers.yaml")
+        selectors = manifest["input_select"]
+        self.assertNotIn("alternate", selectors)
+        for key in ["test_tile"] + [f"slot_{i}" for i in range(1, 7)]:
+            self.assertIn("Printer", selectors[key]["options"])
         for helper in manifest["input_select"].values():
             self.assertIn(helper["default"], helper["options"])
         for helper in manifest["input_number"].values():

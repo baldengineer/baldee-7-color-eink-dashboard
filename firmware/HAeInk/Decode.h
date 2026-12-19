@@ -28,6 +28,27 @@ bool readText(JsonVariantConst value, char (&out)[N], bool nullable = true) {
   return true;
 }
 
+// A positive minute count implies an active print. A job without a usable
+// estimate sends "printing" until OctoPrint can predict a finish time.
+inline bool readPrinter(JsonVariantConst value, TileSettings& out) {
+  if (value.isUnbound()) {
+    for (Tile tile : out.tiles)
+      if (tile == Tile::Printer) return false;
+    return true;
+  }
+  if (value.is<uint16_t>()) {
+    out.printer = PrinterState::Printing;
+    out.printMinutes = value;
+    return out.printMinutes > 0;
+  }
+  if (value == "idle") out.printer = PrinterState::Idle;
+  else if (value == "printing") out.printer = PrinterState::Printing;
+  else if (value == "paused") out.printer = PrinterState::Paused;
+  else if (value == "error") out.printer = PrinterState::Error;
+  else return false;
+  return true;
+}
+
 inline bool readSettings(JsonVariantConst ui, TileSettings& out) {
   out = TileSettings{};
   if (ui.isUnbound()) return true;
@@ -37,7 +58,8 @@ inline bool readSettings(JsonVariantConst ui, TileSettings& out) {
     {"today", Tile::Today}, {"tomorrow", Tile::Tomorrow}, {"sun", Tile::Sun},
     {"precip", Tile::Precip}, {"garage", Tile::Garage}, {"trend", Tile::Trend},
     {"kitchen", Tile::Kitchen}, {"lab", Tile::Lab}, {"plants", Tile::Plants},
-    {"wash", Tile::Wash}, {"blank", Tile::Blank}, {"date", Tile::Date}
+    {"wash", Tile::Wash}, {"blank", Tile::Blank}, {"date", Tile::Date},
+    {"printer", Tile::Printer}
   };
   for (int i = 0; i < 6; ++i) {
     char code[9];
@@ -51,6 +73,8 @@ inline bool readSettings(JsonVariantConst ui, TileSettings& out) {
     }
     if (!found) return false;
   }
+  if (!readPrinter(ui["printer"], out)) return false;
+  // Older snapshots can still request climate. Both values now open Forecast.
   char alternate[9];
   if (!readText(ui["sun"], out.sun) || !readText(ui["p"], out.precip) ||
       !readText(ui["w"], out.wash) || !readText(ui["alt"], alternate, false) ||
@@ -67,7 +91,6 @@ inline bool readSettings(JsonVariantConst ui, TileSettings& out) {
   out.snow = ui["snow"];
   out.done = ui["done"];
   out.fahrenheit = ui["f"];
-  out.forecastView = !strcmp(alternate, "forecast");
   out.minutes = minutes | kUnknown;
   out.goal = ui["g"];
   out.hours = ui["hours"];

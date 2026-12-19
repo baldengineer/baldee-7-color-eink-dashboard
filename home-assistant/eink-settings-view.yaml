@@ -75,14 +75,7 @@
           icon: mdi:timer-outline
           hide_state: true
           features: [{type: select-options}]
-          grid_options: {columns: 6, rows: 2}
-        - type: tile
-          entity: input_select.eink_alternate
-          name: Double tap
-          icon: mdi:gesture-double-tap
-          hide_state: true
-          features: [{type: select-options}]
-          grid_options: {columns: 6, rows: 2}
+          grid_options: {columns: 12, rows: 2}
         - type: tile
           entity: input_select.eink_units
           name: Units
@@ -113,7 +106,8 @@
           text_only: true
           content: >-
             Choose a default for each slot. Turn on **Rules** to let Forecast,
-            Sun, Garage or Kitchen change with conditions.
+            Sun, Garage, Kitchen or Lab change with conditions.
+            Lab shows the 3D printer while connected. Double-tap the frame for Forecast.
         - type: heading
           heading: Middle row
           heading_style: subtitle

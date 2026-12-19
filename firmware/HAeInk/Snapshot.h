@@ -9,15 +9,19 @@ constexpr uint32_t kEarliestEpoch = 1704067200UL;  // 2024-01-01 UTC
 constexpr unsigned kMaxPayload = 1024;
 
 enum class Tile : uint8_t {
-  Blank, Today, Tomorrow, Sun, Precip, Garage, Trend, Kitchen, Lab, Plants, Wash, Date
+  Blank, Today, Tomorrow, Sun, Precip, Garage, Trend, Kitchen, Lab, Plants, Wash, Date, Printer
 };
+
+enum class PrinterState : uint8_t { None, Idle, Printing, Paused, Error };
 
 struct TileSettings {
   Tile tiles[6];
   char sun[13], precip[13], wash[13];
   int16_t minutes, goal;
+  uint16_t printMinutes;  // Zero when no estimate is available.
+  PrinterState printer;
   uint8_t hours, step;
-  bool enabled, rise, snow, done, fahrenheit, forecastView;
+  bool enabled, rise, snow, done, fahrenheit;
 
   // Convert directly to the requested resolution. A quarter C is 450
   // thousandths F. Rounding to quarters first would bias half/whole steps.

@@ -15,6 +15,18 @@ triggers:
   - trigger: state
     entity_id: input_boolean.eink_pause_away
     to: ["on", "off"]
+  - alias: Publish printer transitions, including a disconnect
+    trigger: state
+    entity_id:
+      - sensor.lab_octoprint_current_state
+      - binary_sensor.lab_octoprint_printing
+      - binary_sensor.lab_octoprint_printing_error
+    to: null
+  - alias: Pick up the first estimate without republishing every adjustment
+    trigger: state
+    entity_id: sensor.lab_octoprint_estimated_finish_time
+    from: [unknown, unavailable]
+    not_to: [unknown, unavailable]
   - trigger: zone.left
     target:
       entity_id: device_tracker.cmiyc
@@ -30,12 +42,17 @@ triggers:
     from: ["unknown", "unavailable"]
     not_to: ["unknown", "unavailable"]
 conditions:
-  - alias: Only filter scheduled runs by the selected interval
-    condition: template
-    value_template: >-
-      {% set interval = states('input_select.eink_interval') | int(15) %}
-      {{ trigger is not defined or trigger.id | default('') != 'cadence'
-         or (trigger.now | default(now())).minute % (interval if interval in [5, 10, 15, 30] else 15) == 0 }}
+  - alias: Use five-minute updates during a print and the selected interval otherwise
+    condition: or
+    conditions:
+      - condition: state
+        entity_id: binary_sensor.lab_octoprint_printing
+        state: "on"
+      - condition: template
+        value_template: >-
+          {% set interval = states('input_select.eink_interval') | int(15) %}
+          {{ trigger is not defined or trigger.id | default('') != 'cadence'
+             or (trigger.now | default(now())).minute % (interval if interval in [5, 10, 15, 30] else 15) == 0 }}
 actions:
   - alias: Hold the last frame while away unless explicitly disabled
     if:
@@ -209,6 +226,27 @@ actions:
           {% set wash = as_local(as_datetime(eta)).strftime('%-I:%M %p') %}
         {% endif %}
 
+        {# A reachable OctoPrint host does not mean the printer is connected.
+           Ignore a previous job's estimate unless a print is in progress. #}
+        {% set state = states('sensor.lab_octoprint_current_state') %}
+        {% set printer = none %}
+        {% if state not in ['offline', 'offline_after_error', 'unavailable', 'unknown'] %}
+          {% if state == 'error' or is_state('binary_sensor.lab_octoprint_printing_error', 'on') %}
+            {% set printer = 'error' %}
+          {% elif state in ['pausing', 'paused'] %}
+            {% set printer = 'paused' %}
+          {% elif state in ['printing', 'printing_sd', 'printing_streaming']
+                or is_state('binary_sensor.lab_octoprint_printing', 'on') %}
+            {% set end = as_timestamp(states('sensor.lab_octoprint_estimated_finish_time'), none) %}
+            {% set left = ((end - as_timestamp(sampled)) / 60) | round(0, 'ceil') | int if end is not none else 0 %}
+            {% set printer = left if 1 <= left <= 65535 else 'printing' %}
+          {% elif state in ['starting', 'starting_sd', 'starting_streaming', 'resuming', 'finishing'] %}
+            {% set printer = 'printing' %}
+          {% elif state == 'operational' %}
+            {% set printer = 'idle' %}
+          {% endif %}
+        {% endif %}
+
         {# Do not treat a missing or unavailable battery as 0%. #}
         {% set warnings = namespace(count=0, pct=101, name='', text=none) %}
         {% if is_state('input_boolean.eink_batteries', 'on') %}
@@ -240,14 +278,18 @@ actions:
         {% set defaults = ['Date', 'Sun', 'Garage', 'Kitchen', 'Plants', 'Lab'] %}
         {% set codes = {'Date':'date','Forecast':'today','Today':'today','Tomorrow':'tomorrow','Sun':'sun',
                         'Garage':'garage','Garage graph':'trend','Kitchen':'kitchen','Plants':'plants',
-                        'Lab':'lab','Precipitation':'precip','Dishwasher':'wash','Blank':'blank'} %}
+                        'Lab':'lab','Precipitation':'precip','Dishwasher':'wash','Printer':'printer','Blank':'blank'} %}
         {% set test_until = state_attr('input_datetime.eink_test_until', 'timestamp') | int(0) %}
         {% set test_tile = states('input_select.eink_test_tile') %}
         {% set test = states('input_select.eink_test_slot') | int(0) if ts < test_until and test_tile in codes else 0 %}
-        {% set tiles = namespace(ids=[], notes=[sampled.strftime('%a %-I:%M %p')], sample=false) %}
+        {% set tiles = namespace(names=[], ids=[], notes=[sampled.strftime('%a %-I:%M %p')], sample=false) %}
         {% for i in range(1, 7) %}
           {% set base = states('input_select.eink_slot_' ~ i) %}
           {% set name = test_tile if i == test else base if base in codes else defaults[i - 1] %}
+          {% set tiles.names = tiles.names + [name] %}
+        {% endfor %}
+        {% for name in tiles.names %}
+          {% set i = loop.index %}
           {% set dynamic = i != test and is_state('input_boolean.eink_dynamic_' ~ i, 'on') %}
           {% set reason = 'test' if i == test else 'default' %}
           {% if name == 'Forecast' %}
@@ -267,6 +309,16 @@ actions:
               {% set reason = 'sample' %}
             {% else %}
               {% set name, reason = 'Sun', 'no alert' %}
+            {% endif %}
+          {% elif name == 'Printer' or (name == 'Lab' and dynamic and printer and 'Printer' not in tiles.names) %}
+            {% if printer %}
+              {% set name = 'Printer' %}
+              {% set reason = ('test ' if i == test else '') ~ (printer ~ ' min left' if printer is number else printer) %}
+            {% elif i == test %}
+              {% set tiles.sample = true %}
+              {% set reason = 'sample' %}
+            {% else %}
+              {% set name, reason = 'Lab', 'printer offline' %}
             {% endif %}
           {% elif name == 'Dishwasher' or (name == 'Kitchen' and dynamic and (running or done)
                       and is_state('input_boolean.eink_dishwasher', 'on')) %}
@@ -293,6 +345,8 @@ actions:
             {% set wet.snow = true %}
           {% elif tiles.sample and test_tile == 'Dishwasher' %}
             {% set wash = '6:40 PM' %}
+          {% elif tiles.sample and test_tile == 'Printer' %}
+            {% set printer = 85 %}
           {% endif %}
         {% endif %}
 
@@ -350,9 +404,12 @@ actions:
             'g': (goal * 60) | round | int, 'hours': states('input_number.eink_garage_hours') | int(6),
             'f': is_state('input_select.eink_units', 'Fahrenheit'),
             'step': {'Whole':4, 'Half':2}.get(states('input_select.eink_precision'), 1),
-            'alt': 'forecast' if is_state('input_select.eink_alternate', 'Forecast') else 'climate'
+            'alt': 'forecast'
           }
         } %}
+        {% if 'printer' in tiles.ids %}
+          {% set packet = dict(packet, ui=dict(packet.ui, printer=printer)) %}
+        {% endif %}
         {{ {'snapshot': packet, 'cold': cold, 'preview': tiles.notes | join('\n')} }}
 
   - alias: Check location again after the forecast requests

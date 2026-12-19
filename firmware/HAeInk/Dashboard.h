@@ -289,7 +289,7 @@ inline void statusGrid(Adafruit_GFX& c, const Snapshot& s, const char* footer) {
   if (hasFooter) label(c, bold, footer, 300, 439, GxEPD_WHITE, Align::Center, 570);
 }
 
-inline void climatePanel(Adafruit_GFX& c, const FrameClimate& local, bool fahrenheit = false) {
+inline void climatePanel(Adafruit_GFX& c, const FrameClimate& local) {
   c.fillRoundRect(15, 282, 571, 157, 11, GxEPD_WHITE);
   label(c, small, "Frame temperature", 26, 313, GxEPD_BLACK, Align::Left);
   label(c, small, "Humidity", 509, 313);
@@ -298,11 +298,7 @@ inline void climatePanel(Adafruit_GFX& c, const FrameClimate& local, bool fahren
   label(c, jumbo, rh, 509, 398, GxEPD_BLUE);
 
   int low = 32767, high = -32767;
-  auto tenths = [fahrenheit](int value) {
-    return !fahrenheit || value == kUnknown ? value : int(roundf(value * 1.8f)) + 320;
-  };
-  for (int raw : local.history) {
-    const int value = tenths(raw);
+  for (int value : local.history) {
     if (value == kUnknown) continue;
     if (value < low) low = value;
     if (value > high) high = value;
@@ -328,7 +324,7 @@ inline void climatePanel(Adafruit_GFX& c, const FrameClimate& local, bool fahren
   label(c, small, "Now", 395, 429);
   int previousY = 0;
   for (int i = 0; i < FrameClimate::slots; ++i) {
-    const int value = tenths(local.history[i]);
+    const int value = local.history[i];
     if (value == kUnknown) { previousY = 0; continue; }
     const int x = 83 + 13 * i;
     const int y = 398 - (value - low * 10) * 54 / ((high - low) * 10);
@@ -339,14 +335,6 @@ inline void climatePanel(Adafruit_GFX& c, const FrameClimate& local, bool fahren
     c.fillCircle(x, y, i == FrameClimate::slots - 1 ? 5 : 2, GxEPD_BLUE);
     previousY = y;
   }
-}
-
-inline void climateView(Adafruit_GFX& c, const Snapshot& s, const FrameClimate& local) {
-  label(c, large, "Home climate", 300, 118, GxEPD_WHITE);
-  roomTile(c, columnX[0], 186, s.rooms[0], "Kitchen");
-  roomTile(c, columnX[1], 186, s.rooms[1], "Lab");
-  roomTile(c, columnX[2], 186, s.rooms[2], "Garage");
-  climatePanel(c, local, s.ui.fahrenheit);
 }
 
 inline void entryView(Adafruit_GFX& c, const Snapshot& s, Screen mode, const FrameClimate& local) {
@@ -447,10 +435,6 @@ inline void drawDashboard(Adafruit_GFX& canvas, const Snapshot& sample, Screen m
   const bool alternate = !updateFooter && view == View::Entries;
   if (alternate && !sample.ui.enabled) {
     dashboard::entryView(canvas, sample, mode, climate);
-    return;
-  }
-  if (alternate && !sample.ui.forecastView && mode == Screen::Fresh) {
-    dashboard::climateView(canvas, sample, climate);
     return;
   }
   if (updateFooter && mode != Screen::Fresh)

@@ -167,6 +167,26 @@ inline void plantTile(Adafruit_GFX& c, int x, int y, const TileSettings& ui) {
   }
 }
 
+inline void printerTile(Adafruit_GFX& c, int x, int y, const TileSettings& ui) {
+  if (ui.printMinutes) {
+    block(c, x, y, "Print time left");
+    char duration[12];
+    const unsigned minutes = ui.printMinutes;
+    if (minutes < 60) snprintf(duration, sizeof(duration), "%um", minutes);
+    else snprintf(duration, sizeof(duration), "%uh %02um", minutes / 60, minutes % 60);
+    tileValue(c, x, y, duration, GxEPD_BLUE);
+    return;
+  }
+  block(c, x, y, "3D Printer");
+  switch (ui.printer) {
+    case PrinterState::Idle:     tileValue(c, x, y, "Idle"); break;
+    case PrinterState::Printing: tileValue(c, x, y, "Printing", GxEPD_BLUE); break;
+    case PrinterState::Paused:   tileValue(c, x, y, "Paused"); break;
+    case PrinterState::Error:    tileValue(c, x, y, "Error", GxEPD_RED); break;
+    case PrinterState::None:     tileValue(c, x, y, "?"); break;
+  }
+}
+
 inline void adaptiveTile(Adafruit_GFX& c, int x, int y, Tile tile, const Snapshot& s,
                          const GarageHistory* history) {
   const auto& ui = s.ui;
@@ -181,6 +201,7 @@ inline void adaptiveTile(Adafruit_GFX& c, int x, int y, Tile tile, const Snapsho
     case Tile::Lab:      roomTile(c, x, y, s.rooms[1], "Lab"); break;
     case Tile::Trend:    plotGarage(c, x, y, ui, history); break;
     case Tile::Plants:   plantTile(c, x, y, ui); break;
+    case Tile::Printer:  printerTile(c, x, y, ui); break;
     case Tile::Sun:
       block(c, x, y, ui.rise ? "Sunrise" : "Sunset");
       tileValue(c, x, y, ui.sun);

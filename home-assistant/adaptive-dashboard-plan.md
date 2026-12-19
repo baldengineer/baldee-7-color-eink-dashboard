@@ -13,9 +13,9 @@ Keep the date, pickup strip, controller readings, Chicago weather and garage tem
 
 ## Decisions
 
-- Read defaults left to right, middle row then bottom row. Start with Forecast, Sun, Garage, Kitchen, Plants and Lab. Each position has its own default and dynamic switch. Overrides follow the chosen content, even if it moves to another position. Avoid rotating messages.
+- Read defaults left to right, middle row then bottom row. Start with Date, Sun, Garage, Kitchen, Plants and Lab. Each position has its own default and dynamic switch. Overrides follow the chosen content, even if it moves to another position. Avoid rotating messages.
 - Forecast becomes tomorrow after sunset. Snow or rain in the selected window can replace the next sun event. Cold garage history replaces garage humidity, with separate enter and exit thresholds. Kitchen yields to a running dishwasher and a recent confirmed finish. Accumulate time above the plant lux threshold from local midnight. Show the lowest qualifying selected battery and count additional warnings in the footer. Unknown readings must never fabricate a zero or an appliance event.
-- Publish every 15 minutes by default and pause while away. Allow shorter or longer cadence within the existing 35-minute freshness limit. Preserve wake, rest and warning behavior. Use absolute local times for appliance events.
+- Publish every 15 minutes by default and pause while away. Allow shorter or longer cadence within the existing 35-minute freshness limit. Preserve wake, rest and warning behavior. Lab yields to the connected 3D printer unless Printer has its own slot. Publish on printer transitions and the first finish estimate, then every five minutes while printing.
 - Show the six decisions and their reasons from the most recent publication separately from the physical frame's last refresh. A temporary override can test any slot. Expire it automatically and visibly identify simulated values.
 
 ## Optional v1 wire extension
@@ -24,12 +24,13 @@ Keep the original fields and 1,024-byte limit. The three-field pause command is 
 
 | Key | Type and meaning |
 | --- | --- |
-| t | Six strings. Allowed codes are today, tomorrow, sun, precip, garage, trend, kitchen, lab, plants, wash, blank |
+| t | Six strings. Allowed codes are date, today, tomorrow, sun, precip, garage, trend, kitchen, lab, plants, wash, printer, blank |
+| printer | Required for a printer tile. A positive integer from 1 to 65535 gives minutes remaining. Otherwise the value is idle, printing, paused or error. Omitted when the tile is absent. |
 | sun, p, w | Local sun time, precipitation window, dishwasher time. Printable ASCII, at most 12 bytes each, null if unknown |
 | rise, snow, done | Booleans for sunrise, snow and completed wash |
 | m, g | Minutes of bright light today (0–1500 or null), goal in minutes (0–1440) |
 | hours | Integer hours of garage history, 1–6. The controller retains 15-minute buckets with gaps across sleep |
 | f, step | Fahrenheit flag and rounding increment in quarters of the chosen degree (1, 2 or 4) |
-| alt | Double tap view, climate or forecast |
+| alt | Always forecast. The decoder still accepts climate in older retained packets and opens Forecast. |
 
 Use the existing 47-byte ASCII footer. Keep update progress and fault screens higher priority. Settings start at 40% precipitation over six hours, 2 °C garage entry and 4 °C exit, one hour of dishwasher completion, 3,000 lx and eight hours of plant light, 20% low and 10% critical battery, Celsius and quarter degrees.
