@@ -124,7 +124,8 @@ struct Record {
   Phase phase = Phase::Idle;
   uint8_t attempts = 0;
   uint8_t slot = 0;
-  View view = View::Dashboard;
+  // Keep the old 32-bit screen selector in job_v1 for upgrades and rollback.
+  uint32_t legacyView = 0;
   char reason[48]{};
 
   bool matches(const Request& next) const {

@@ -443,23 +443,19 @@ void serviceSensors(bool drawing) {
   }
   session.thermoSampled = true;
   session.lastThermo = sessionMs();
-  climate.record(session.lastThermo, celsius, humidity);
+  climate.record(celsius, humidity);
 }
 
 void serviceMovement() {
   const Gesture gesture = movement.poll(sessionMs());
-  if (gesture == Gesture::None || dashboardState.batteryLow() || dashboardState.paused()) return;
+  if (gesture != Gesture::Triple || dashboardState.batteryLow() || dashboardState.paused()) return;
   if (diagnostics.fault) {
     feedback.blink(TapFeedback::Cue::Wait);
     return;
   }
-  const uint32_t now = sessionMs();
-  const bool deferred = gesture == Gesture::Double ? dashboardState.toggleView(now)
-                                                  : dashboardState.requestRefresh(now);
+  const bool deferred = dashboardState.requestRefresh(sessionMs());
   feedback.blink(deferred ? TapFeedback::Cue::Wait : TapFeedback::Cue::Ready);
-  if (gesture == Gesture::Triple) Serial.println("Triple tap: refresh requested");
-  else Serial.println(dashboardState.view == View::Entries ?
-                      "Double tap: alternate selected" : "Double tap: dashboard selected");
+  Serial.println("Triple tap: refresh requested");
 }
 
 bool renderPanel(const char* updateFooter);
@@ -506,8 +502,6 @@ bool renderPanel(const char* updateFooter) {
   else if (batteryLow) Serial.println("View empty battery");
   else if (dashboardState.outage() == Outage::NoWiFi) Serial.println("No WiFi");
   else if (dashboardState.outage() == Outage::NoHomeAssistant) Serial.println("No Home Assistant");
-  else if (dashboardState.view == View::Entries && !updateFooter)
-    Serial.println(dashboardState.sample.ui.enabled ? "View forecast" : "View entries");
   else Serial.println(dashboardState.sample.ui.enabled ? "View adaptive dashboard" : "View dashboard");
   Serial.print("Frame ");
   Serial.print(mode == Screen::Fresh ? "FRESH" : mode == Screen::Stale ? "STALE" : "WAITING");
@@ -526,7 +520,7 @@ bool renderPanel(const char* updateFooter) {
   }
   const uint32_t slept = sessionMs();
   dashboardState.displayed(slept);
-  if (updateFooter) dashboardState.restoreAfterUpdate(dashboardState.view);
+  if (updateFooter) dashboardState.restoreAfterUpdate();
   const uint32_t completed = currentTime();
   diagnostics.refreshed(completed, display.epd2.refreshMs);
   const uint32_t bound = history::sleepBound(session.epoch, slept - session.syncedAt, session.queryMs);

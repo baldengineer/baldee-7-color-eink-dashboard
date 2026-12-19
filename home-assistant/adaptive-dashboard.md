@@ -31,11 +31,15 @@ The minimum precipitation chance applies to forecasts with a numeric percentage.
 
 The footer shows the lowest monitored battery at or below the low threshold and a count of additional warnings. The critical threshold is capped at the low threshold. Missing readings are skipped. This footer is separate from the frame's own battery protection. An OTA update takes precedence.
 
-The normal publication interval is 15 minutes. The selectable 5, 10, 15 and 30 minute intervals align to the clock. Printer state changes and the first finish estimate trigger a publication. During a print, Home Assistant updates the estimate every five minutes. The away policy, Wi-Fi polling, panel rest time and 35-minute stale limit still apply. At 30 minutes, a missed update can trip the stale warning. Turning off **Pause while away** permits publication even without a location fix. Double-tap the frame to switch between the dashboard and Forecast.
+The normal publication interval is 15 minutes. The selectable 5, 10, 15 and 30 minute intervals align to the clock. Printer state changes and the first finish estimate trigger a publication. During a print, Home Assistant updates the estimate every five minutes. The away policy, Wi-Fi polling, panel rest time and 35-minute stale limit still apply. At 30 minutes, a missed update can trip the stale warning. Turning off **Pause while away** permits publication even without a location fix.
+
+The frame has one six-tile dashboard. A double tap has no effect. A triple tap refreshes the dashboard using the latest cached snapshot.
 
 ## Upgrade an existing adaptive display
 
-Update the firmware on all adaptive displays before updating the [publisher](eink-adaptive.yaml). Earlier adaptive firmware rejects unfamiliar tile codes, including the automatic printer override. Add **Printer** and **Date** to the six slot dropdowns and the test tile dropdown if missing. Refresh the [Settings view](eink-settings-view.yaml) to remove the old double-tap selector. Keep **Lab** with **Rules** on for the automatic badge, then press **Publish now**.
+Install the updated firmware to disable screen switching. If your display already shows the printer countdown, the existing [publisher](eink-adaptive.yaml) and tile settings can stay in place. Refresh the [Settings view](eink-settings-view.yaml) for the current tap instructions.
+
+For older installations, update all adaptive displays before updating the publisher. Earlier firmware rejects unfamiliar tile codes, including the automatic printer override. Add **Printer** and **Date** to the six slot dropdowns and the test tile dropdown if missing. Keep **Lab** with **Rules** on for the automatic badge, then press **Publish now**.
 
 ## Install on another system
 

@@ -107,7 +107,7 @@
           content: >-
             Choose a default for each slot. Turn on **Rules** to let Forecast,
             Sun, Garage, Kitchen or Lab change with conditions.
-            Lab shows the 3D printer while connected. Double-tap the frame for Forecast.
+            Lab shows the 3D printer while connected. Triple-tap the frame to refresh the dashboard.
         - type: heading
           heading: Middle row
           heading_style: subtitle

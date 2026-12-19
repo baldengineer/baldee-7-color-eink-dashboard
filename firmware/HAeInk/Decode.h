@@ -74,7 +74,7 @@ inline bool readSettings(JsonVariantConst ui, TileSettings& out) {
     if (!found) return false;
   }
   if (!readPrinter(ui["printer"], out)) return false;
-  // Older snapshots can still request climate. Both values now open Forecast.
+  // Validate the v1 compatibility field without letting it select a screen.
   char alternate[9];
   if (!readText(ui["sun"], out.sun) || !readText(ui["p"], out.precip) ||
       !readText(ui["w"], out.wash) || !readText(ui["alt"], alternate, false) ||

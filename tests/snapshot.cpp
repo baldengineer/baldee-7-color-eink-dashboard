@@ -20,7 +20,7 @@ static void testAdaptive(JsonDocument data) {
     serializeJson(data, packet);
     return decodeSnapshot(reinterpret_cast<const uint8_t*>(packet.data()), packet.size(), s);
   };
-  // A retained snapshot may still request the retired climate view.
+  // Older publishers still include a secondary screen preference.
   assert(decode() && s.ui.enabled && !s.ui.fahrenheit);
   assert(s.ui.tiles[0] == Tile::Tomorrow && s.ui.tiles[1] == Tile::Precip &&
          s.ui.tiles[2] == Tile::Trend && s.ui.tiles[3] == Tile::Wash &&
@@ -55,6 +55,11 @@ static void testAdaptive(JsonDocument data) {
 
   settings["t"][5] = "printer";
   assert(!decode());  // A selected printer needs either a state or a duration.
+  settings["printer"] = 48;
+  for (const char* legacy : {"climate", "forecast"}) {
+    settings["alt"] = legacy;
+    assert(decode() && s.ui.enabled && s.ui.tiles[5] == Tile::Printer && s.ui.printMinutes == 48);
+  }
   for (int minutes : {1, 85, 65535}) {
     settings["printer"] = minutes;
     assert(decode() && s.ui.tiles[5] == Tile::Printer &&
@@ -191,11 +196,11 @@ static void testHold(Snapshot home) {
   assert(!panel.paused());
   assert(panel.accept(home, home.ts, 0) == Verdict::Fresh);
   panel.displayed(1000);
-  assert(panel.toggleView(2000) && panel.requestRefresh(2000));
+  assert(panel.requestRefresh(2000) && panel.manualPending());
   assert(panel.accept(hold, hold.ts, 3000) == Verdict::Fresh);
   assert(panel.accept(hold, hold.ts, 4000) == Verdict::Duplicate);
-  assert(!panel.toggleView(5000) && !panel.requestRefresh(5000));
-  assert(panel.paused() && !panel.manualPending() && panel.view == View::Dashboard);
+  assert(!panel.requestRefresh(5000));
+  assert(panel.paused() && !panel.manualPending());
   assert(panel.accept(home, home.ts, 6000) == Verdict::Fresh);
   assert(!panel.paused() && panel.nextEventMs(6000) == kGuardMs - 5000);
   assert(panel.due(kGuardMs + 1000));

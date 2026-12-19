@@ -1,6 +1,7 @@
 // Host C++17 with ArduinoJson 7. Use the real application coordinator and
 // persistence code, with synchronous callback injection at MQTT boundaries.
 #include <cassert>
+#include <cstddef>
 #include <cstdarg>
 #include <cstdlib>
 #include <string>
@@ -215,7 +216,7 @@ bool draw(const char* line) {
   ++draws;
   if (displayOK) {
     dashboardState.displayed(nowMs);
-    dashboardState.restoreAfterUpdate(dashboardState.view);
+    dashboardState.restoreAfterUpdate();
   }
   return displayOK;
 }
@@ -260,17 +261,22 @@ void fresh() {
 template<class F> void expectReset(Reset expected, F fn) {
   try { fn(); assert(false); } catch (Reset actual) { assert(actual == expected); }
 }
-void trial() {
-  // Model a previous build having selected this binary's slot.
+void legacyJob(uint32_t view) {
+  // Preserve the original job_v1 offsets when booting from an older installer.
+  static_assert(sizeof(Record) == 108 && offsetof(Record, legacyView) == 56);
   Record job{};
   job.request = inbox.request;
   job.request.build = running;
   job.slot = activeApp.subtype;
-  job.view = View::Entries;
-  assert(store.save(job, Phase::Testing, ""));
+  job.phase = Phase::Testing;
+  job.legacyView = view;
+  storage.job.assign(reinterpret_cast<const char*>(&job), sizeof(job));
+}
+void trial() {
+  legacyJob(1);  // Old installer was displaying the alternate screen.
   powerCycle(ESP_OTA_IMG_PENDING_VERIFY);
   connectBroker();
-  assert(verifyRollbackLater() && verifying && watchdog && dashboardState.view == View::Entries);
+  assert(verifyRollbackLater() && verifying && watchdog && !dashboardState.manualPending());
 }
 
 int main() {
@@ -343,13 +349,13 @@ int main() {
   assert(run() == Result::Continue && reports.back().reason == "bad_digest" && downloads == 1);
 
   fresh();
-  dashboardState.view = View::Entries;
   expectReset(Reboot, run);
   assert(switches == 1 && store.record.phase == Phase::Testing && store.record.slot == 17);
+  assert(store.record.legacyView == 0);
   powerCycle();  // old slot running again
   connectBroker(offer);
   assert(run() == Result::Continue && reports.back().stage == "rolled_back");
-  assert(dashboardState.view == View::Entries && downloads == 1);
+  assert(!dashboardState.manualPending() && downloads == 1);
   fresh();
   trial();
   lostAck = true;
@@ -358,6 +364,10 @@ int main() {
   powerCycle();
   connectBroker();
   assert(run() == Result::Continue && reports.back().stage == "confirmed");
+  assert(store.record.legacyView == 0);
+  fresh();
+  legacyJob(2);  // Invalid in every job_v1 record.
+  expectReset(Rollback, [] { powerCycle(ESP_OTA_IMG_PENDING_VERIFY); });
   fresh();
   trial();
   expectReset(Reboot, [] { watchdog(nullptr); });

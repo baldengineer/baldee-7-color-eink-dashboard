@@ -68,7 +68,7 @@ inline void begin(bool resumed) {
     if (!ok || diagnostics.fault || job.phase != Phase::Testing || job.request.build != running ||
         app->subtype != job.slot) rollback();
     verifying = true;
-    dashboardState.restoreAfterUpdate(job.view);
+    dashboardState.restoreAfterUpdate();
     esp_timer_create_args_t timer{};
     timer.callback = [](void*) { esp_restart(); };
     timer.name = "ota_boot";
@@ -77,7 +77,7 @@ inline void begin(bool resumed) {
   } else if (ok && (job.phase == Phase::Starting || job.phase == Phase::Testing)) {
     // Power loss before selecting the new slot, rollback, or a reset after
     // confirmation but before the final journal write.
-    dashboardState.restoreAfterUpdate(job.view);
+    dashboardState.restoreAfterUpdate();
     const Phase result = job.recovery(running, app ? app->subtype : 0, state == ESP_OTA_IMG_VALID);
     store.save(job, result, result == Phase::Confirmed ? "" : "interrupted");
     announce = true;
@@ -298,7 +298,6 @@ inline Result check(bool (*draw)(const char*), bool (*reconnect)()) {
     return sent(report());
   }
   if (const char* reason = blocked()) return sent(status(request, "deferred", reason));
-  job.view = dashboardState.view;
   if (!store.save(job, Phase::Starting, "")) return sent(status(request, "failed", "storage"));
   if (!report() || inbox.changed) {
     store.save(job, Phase::Failed, "withdrawn");

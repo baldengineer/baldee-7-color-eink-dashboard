@@ -20,9 +20,9 @@ Use the [Display header](eink-display-header.jinja) as the content of the **eInk
 
 ## Chicago cart reminders
 
-Home Assistant supplies the weekday row on both views. The panel shows
+Home Assistant supplies the dashboard's weekday row. The panel shows
 white badges on black. A yellow underline identifies today, even on a
-pickup day. [Connection warnings](../README.md#connection-warnings) replace both views, including the weekday row and footer.
+pickup day. [Connection warnings](../README.md#connection-warnings) replace the dashboard, including the weekday row and footer.
 
 The [Chicago residential collection page](https://www.chicago.gov/city/en/sites/chicago-recycles/home/residential-recycling.html)
 uses Recycle Coach. Get the exact address match once and keep only the service

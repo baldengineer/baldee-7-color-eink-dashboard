@@ -227,12 +227,10 @@ inline void adaptiveTile(Adafruit_GFX& c, int x, int y, Tile tile, const Snapsho
 }
 
 inline void adaptiveGrid(Adafruit_GFX& c, const Snapshot& s, const GarageHistory* history,
-                         const char* footer, bool forecast) {
-  static constexpr Tile outlook[] = {Tile::Today, Tile::Tomorrow, Tile::Sun,
-                                     Tile::Precip, Tile::Garage, Tile::Trend};
+                         const char* footer) {
   for (int i = 0; i < 6; ++i) {
     const int y = i < 3 ? (footer[0] ? 228 : 236) : (footer[0] ? 347 : 361);
-    adaptiveTile(c, columnX[i % 3], y, forecast ? outlook[i] : s.ui.tiles[i], s, history);
+    adaptiveTile(c, columnX[i % 3], y, s.ui.tiles[i], s, history);
   }
   if (footer[0]) label(c, bold, footer, 300, 439, GxEPD_WHITE, Align::Center, 570);
 }

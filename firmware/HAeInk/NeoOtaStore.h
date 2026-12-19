@@ -20,7 +20,7 @@ struct Store {
     auto status = nvs_get_blob(h, "job_v1", &record, &n);
     bool ok = status == ESP_ERR_NVS_NOT_FOUND ||
               (status == ESP_OK && n == sizeof(record) && record.version == 1 &&
-               record.phase <= Phase::RolledBack && record.view <= View::Entries &&
+               record.phase <= Phase::RolledBack && record.legacyView <= 1 &&
                !record.request.job[32] && !record.reason[sizeof(record.reason) - 1]);
     status = nvs_get_u16(h, "min_mv", &minimumMv);
     nvs_close(h);
@@ -45,6 +45,7 @@ struct Store {
 
   bool save(Record next, Phase phase, const char* reason) {
     next.phase = phase;
+    next.legacyView = 0;
     snprintf(next.reason, sizeof(next.reason), "%s", reason);
     nvs_handle_t h;
     if (!healthy || nvs_open("neo_ota", NVS_READWRITE, &h) != ESP_OK) {

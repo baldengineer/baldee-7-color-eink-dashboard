@@ -42,12 +42,12 @@ int main() {
   panel.displayed(5000);
   assert(!panel.due(185000));
   assert(panel.automaticRestMs(184999) == 1);
-  panel.toggleView(5500);
+  assert(panel.requestRefresh(5500));
   assert(panel.due(35000) && panel.automaticRestMs(35000) == 150000);
   assert(panel.automaticRestMs(185000) == 0);
   panel.displayed(204000);
-  panel.restoreAfterUpdate(View::Entries);
-  assert(panel.view == View::Entries && !panel.manualPending());
+  panel.restoreAfterUpdate();
+  assert(!panel.manualPending());
   assert(!panel.due(383999) && panel.due(384000));
   panel.observeBattery(3.4f);
   assert(panel.batteryLow());

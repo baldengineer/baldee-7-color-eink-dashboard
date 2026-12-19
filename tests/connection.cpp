@@ -47,8 +47,11 @@ void outageAndRecovery() {
   d.station = address;
   Snapshot s{};
   s.ts = kEarliestEpoch;
+  s.ui.enabled = true;
+  s.ui.tiles[5] = Tile::Printer;
+  s.ui.printer = PrinterState::Printing;
+  s.ui.printMinutes = 48;
   assert(d.accept(s, s.ts, 0) == Verdict::Fresh);
-  d.view = View::Entries;
   d.displayed(0);
   d.failure = Outage::NoWiFi;
   assert(d.nextEventMs(1000) == kGuardMs - 1000);
@@ -60,7 +63,8 @@ void outageAndRecovery() {
   assert(!d.due(2 * kGuardMs));
   assert(d.accept(s, s.ts + 300, 300000) == Verdict::Duplicate);
   d.failure = Outage::None;
-  assert(d.outage() == Outage::None && d.view == View::Entries);
+  assert(d.outage() == Outage::None && d.sample.ui.enabled);
+  assert(d.sample.ui.tiles[5] == Tile::Printer && d.sample.ui.printMinutes == 48);
   assert(!d.due(2 * kGuardMs - 1) && d.due(2 * kGuardMs));
   d.displayed(2 * kGuardMs);
 

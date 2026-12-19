@@ -3,7 +3,6 @@
 #include <stdint.h>
 
 enum class Screen { Waiting, Fresh, Stale };
-enum class View { Dashboard, Entries };
 constexpr int16_t kUnknown = -32768;
 constexpr uint32_t kEarliestEpoch = 1704067200UL;  // 2024-01-01 UTC
 constexpr unsigned kMaxPayload = 1024;

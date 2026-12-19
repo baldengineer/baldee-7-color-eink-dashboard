@@ -16,11 +16,11 @@ inline bool eligible(const power::Schedule& schedule, uint32_t wait,
          wait >= minimumMs && wait <= power::thermoMs;
 }
 
-// The RTC section must not run constructors on wake (FrameClimate's
+// The RTC section must not run constructors on wake (GarageHistory's
 // constructor would erase the graph). Validate the bytes before restoring
 // them into ordinary, already-constructed RAM objects.
 struct Checkpoint {
-  static constexpr uint32_t version = 0x4841450E;  // HAE v14, last reset reason
+  static constexpr uint32_t version = 0x4841450F;  // HAE v15, single dashboard
   uint64_t rtcMs;
   uint32_t marker, logicalMs, waitMs;
   Movement::Idle movement;

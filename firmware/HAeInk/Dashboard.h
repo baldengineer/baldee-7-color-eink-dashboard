@@ -289,73 +289,6 @@ inline void statusGrid(Adafruit_GFX& c, const Snapshot& s, const char* footer) {
   if (hasFooter) label(c, bold, footer, 300, 439, GxEPD_WHITE, Align::Center, 570);
 }
 
-inline void climatePanel(Adafruit_GFX& c, const FrameClimate& local) {
-  c.fillRoundRect(15, 282, 571, 157, 11, GxEPD_WHITE);
-  label(c, small, "Frame temperature", 26, 313, GxEPD_BLACK, Align::Left);
-  label(c, small, "Humidity", 509, 313);
-  char rh[8] = "?";
-  if (isfinite(local.humidity)) snprintf(rh, sizeof(rh), "%d%%", int(roundf(local.humidity)));
-  label(c, jumbo, rh, 509, 398, GxEPD_BLUE);
-
-  int low = 32767, high = -32767;
-  for (int value : local.history) {
-    if (value == kUnknown) continue;
-    if (value < low) low = value;
-    if (value > high) high = value;
-  }
-  if (low > high) {
-    label(c, body, "Thermo unavailable", 217, 388);
-    return;
-  }
-  // Scale to whole degrees with at least a two-degree span. Keep missing slots
-  // blank so a disconnected sensor never appears to hold a constant value.
-  low = int(floorf(low / 10.0f));
-  high = int(ceilf(high / 10.0f));
-  if (high - low < 2) { --low; ++high; }
-  for (int i = 0; i < 2; ++i) {
-    const int y = 344 + i * 54;
-    char mark[8];
-    snprintf(mark, sizeof(mark), "%d", i ? low : high);
-    label(c, small, mark, 68, y + 6, GxEPD_BLACK, Align::Right);
-    c.drawFastHLine(83, y, 313, GxEPD_BLACK);
-  }
-  label(c, small, "-6 h", 83, 429);
-  label(c, small, "-3 h", 239, 429);
-  label(c, small, "Now", 395, 429);
-  int previousY = 0;
-  for (int i = 0; i < FrameClimate::slots; ++i) {
-    const int value = local.history[i];
-    if (value == kUnknown) { previousY = 0; continue; }
-    const int x = 83 + 13 * i;
-    const int y = 398 - (value - low * 10) * 54 / ((high - low) * 10);
-    if (previousY) {
-      for (int dy = -1; dy <= 1; ++dy)
-        c.drawLine(x - 13, previousY + dy, x, y + dy, GxEPD_BLUE);
-    }
-    c.fillCircle(x, y, i == FrameClimate::slots - 1 ? 5 : 2, GxEPD_BLUE);
-    previousY = y;
-  }
-}
-
-inline void entryView(Adafruit_GFX& c, const Snapshot& s, Screen mode, const FrameClimate& local) {
-  if (mode == Screen::Fresh) {
-    int locked = 0;
-    for (const auto& state : s.locks) {
-      if (strcmp(state, "locked") == 0) ++locked;
-    }
-    char summary[8];
-    snprintf(summary, sizeof(summary), "%d / 3", locked);
-    c.fillRoundRect(210, 66, 181, 60, 11, GxEPD_WHITE);
-    lockIcon(c, 253, 96, true);
-    label(c, large, summary, 325, 109);
-    entryRow(c, s, 186);
-  } else {
-    label(c, large, "Entry states hidden", 300, 162, GxEPD_RED);
-    label(c, body, "No fresh Home Assistant sample", 300, 211, GxEPD_WHITE);
-  }
-  climatePanel(c, local);
-}
-
 inline void headline(Adafruit_GFX& c, const char* text, int middle, int scale) {
   const Bounds b = measure(c, jumbo, text, scale);
   c.setCursor(300 - b.w / 2 - b.x, middle - b.h / 2 - b.y);
@@ -425,18 +358,13 @@ inline void drawEmptyBattery(Adafruit_GFX& canvas) {
 // Each page uses the same snapshot. Never read the clock, MQTT or live
 // sensors during a frame.
 inline void drawDashboard(Adafruit_GFX& canvas, const Snapshot& sample, Screen mode,
-                          View view, const FrameClimate& climate, float batteryVoltage = NAN,
+                          const FrameClimate& climate, float batteryVoltage = NAN,
                           const char* updateFooter = nullptr, const GarageHistory* garage = nullptr) {
   canvas.fillScreen(GxEPD_BLACK);
   int16_t local = climate.quarterDegreesC();
   if (sample.ui.enabled && isfinite(climate.celsius))
     local = sample.ui.quarters(lroundf(climate.celsius * 1800) + 32000L);
   dashboard::header(canvas, sample, mode, local, batteryVoltage);
-  const bool alternate = !updateFooter && view == View::Entries;
-  if (alternate && !sample.ui.enabled) {
-    dashboard::entryView(canvas, sample, mode, climate);
-    return;
-  }
   if (updateFooter && mode != Screen::Fresh)
     dashboard::label(canvas, dashboard::bold, updateFooter, 300, 439, GxEPD_WHITE,
                      dashboard::Align::Center, 570);
@@ -449,12 +377,12 @@ inline void drawDashboard(Adafruit_GFX& canvas, const Snapshot& sample, Screen m
   const char* footer = updateFooter ? updateFooter : sample.footer;
   if (mode != Screen::Fresh)
     dashboard::label(canvas, dashboard::large, "Check Home Assistant", 300, 331, GxEPD_RED);
-  else if (sample.ui.enabled) dashboard::adaptiveGrid(canvas, sample, garage, footer, alternate);
+  else if (sample.ui.enabled) dashboard::adaptiveGrid(canvas, sample, garage, footer);
   else dashboard::statusGrid(canvas, sample, footer);
 }
 
 inline void drawDashboard(Adafruit_GFX& canvas, const Snapshot& sample, Screen mode) {
-  drawDashboard(canvas, sample, mode, View::Dashboard, FrameClimate{});
+  drawDashboard(canvas, sample, mode, FrameClimate{});
 }
 
 inline void drawFrame(Adafruit_GFX& canvas, const DashboardState& state,
@@ -463,6 +391,6 @@ inline void drawFrame(Adafruit_GFX& canvas, const DashboardState& state,
   else if (!updateFooter && state.outage() != Outage::None)
     dashboard::warning(canvas, state.outage(), state.station);
   else
-    drawDashboard(canvas, state.sample, state.mode, state.view, climate,
+    drawDashboard(canvas, state.sample, state.mode, climate,
                   state.batteryVoltage, updateFooter, &state.garage);
 }

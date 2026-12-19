@@ -66,6 +66,9 @@ void wakeGesture(int taps, bool timer, unsigned failures = 0) {
   sample.garageCentiF = 5675;
   sample.ui.enabled = true;
   sample.ui.tiles[1] = Tile::Precip;
+  sample.ui.tiles[5] = Tile::Printer;
+  sample.ui.printer = PrinterState::Printing;
+  sample.ui.printMinutes = 48;
   sample.ui.step = 1;
   sample.ui.hours = 6;
   strcpy(sample.ui.precip, "6-9 PM");
@@ -78,7 +81,7 @@ void wakeGesture(int taps, bool timer, unsigned failures = 0) {
   before.dashboard.displayed(1000);
   before.schedule.sleep(1000, sample.ts, 0, sample.ts);
   const uint32_t window = before.schedule.waitMs(1000);
-  before.climate.record(1000, 25, 55);
+  before.climate.record(25, 55);
   before.thermoSampled = true;
   before.lastThermo = before.syncedAt = before.discoveredAt = 1000;
   before.epoch = sample.ts;
@@ -110,12 +113,15 @@ void wakeGesture(int taps, bool timer, unsigned failures = 0) {
   assert(after.dashboard.sample.garageLit);
   assert(after.dashboard.garage.centiF[24] == 5675);
   assert(after.dashboard.sample.ui.enabled && after.dashboard.sample.ui.tiles[1] == Tile::Precip);
+  assert(after.dashboard.sample.ui.tiles[5] == Tile::Printer &&
+         after.dashboard.sample.ui.printMinutes == 48);
   assert(!strcmp(after.dashboard.sample.ui.precip, "6-9 PM"));
   assert(!strcmp(after.dashboard.sample.footer, "Rain expected after 5 PM"));
   assert(!strcmp(after.dashboard.sample.week, "....RT.") && after.dashboard.sample.weekday == 3);
   assert(!strcmp(after.dashboard.sample.shortDate, "Dec 16"));
   assert(after.dashboard.accept(sample, sample.ts, now) == Verdict::Duplicate);
-  assert(after.climate.history[24] == 250 && after.thermoSampled && after.lastThermo == 1000);
+  assert(after.climate.celsius == 25 && after.climate.humidity == 55);
+  assert(after.thermoSampled && after.lastThermo == 1000);
   assert(after.epoch == sample.ts && after.syncedAt == 1000 && !after.discoveryPending);
   after.diagnostics.tick(now, after.dashboard.mode);
   char payload[Diagnostics::stateSize];
@@ -134,13 +140,15 @@ void wakeGesture(int taps, bool timer, unsigned failures = 0) {
       assert(stats.readRecoveries == (failures ? 1U : 0U) && !stats.readFailures);
     }
     assert(!Wire.latched);
-    if (ms == end)
-      assert(result == (taps == 2 ? Gesture::Double : Gesture::Triple));
-    else assert(result == Gesture::None && movement.active());
+    if (ms == end) {
+      assert(result == (taps == 2 ? Gesture::None : Gesture::Triple));
+      if (result == Gesture::Triple)
+        assert(after.dashboard.requestRefresh(offset + ms) == !timer);
+    } else assert(result == Gesture::None && movement.active());
   }
-  assert(after.dashboard.toggleView(now) == !timer);
-  assert(after.dashboard.due(now) == timer);
-  assert(after.dashboard.due(31000));
+  assert(after.dashboard.manualPending() == (taps == 3));
+  assert(after.dashboard.due(offset + end) == (taps == 3 && timer));
+  if (!timer) assert(after.dashboard.due(31000) == (taps == 3));
   assert(stats.taps == unsigned(taps) && movement.waitingForInterrupt());
 
   // A timer wake retains the counters and does not count another INT1 wake.
@@ -149,6 +157,9 @@ void wakeGesture(int taps, bool timer, unsigned failures = 0) {
   Movement resumed;
   resumed.useInterrupt([] { return Wire.latched; });
   assert(record.restore(next, resumed, offset, 60, rtc + elapsed + end + 10000, true));
+  assert(next.dashboard.manualPending() == (taps == 3));
+  assert(next.dashboard.sample.ui.tiles[5] == Tile::Printer &&
+         next.dashboard.sample.ui.printMinutes == 48);
   const auto& saved = next.diagnostics.movement;
   assert(saved.int1Wakes == stats.int1Wakes && saved.taps == unsigned(taps));
   assert(saved.readErrors == failures && saved.readRecoveries == (failures ? 1U : 0U));
@@ -188,7 +199,7 @@ void timerAndBackoff() {
   session.dashboard.station = {{192, 168, 10, 42}, {2, 3, 4, 5, 6, 7}};
   session.dashboard.failure = Outage::NoHomeAssistant;
   session.dashboard.displayed(now);
-  assert(session.dashboard.toggleView(now));
+  assert(session.dashboard.requestRefresh(now));
   deepSleep::Checkpoint record{};
   record.save(session, {now, 0, true}, now, 8000, 5000);  // clock before NTP
   DashboardSession after;
@@ -203,7 +214,7 @@ void timerAndBackoff() {
   after.schedule.failure(wake);
   assert(after.schedule.waitMs(wake) == 10000);
   assert(missing.remainingMs(wake) == 24900 && !missing.waitingForInterrupt());
-  assert(after.dashboard.view == View::Entries && after.dashboard.remainingMs(wake) == 24900);
+  assert(after.dashboard.manualPending() && after.dashboard.remainingMs(wake) == 24900);
   assert(after.diagnostics.fault && after.savedSleep == kEarliestEpoch && after.triedAt == now);
   assert(!record.restore(after, missing, offset, 70, 13100, true));  // single use
 }
@@ -219,7 +230,7 @@ void repeatedWakes(bool batteryLow, bool paused = false) {
   if (batteryLow) session.dashboard.observeBattery(3.4f);
   session.dashboard.displayed(0);
   session.schedule.sleep(0, sample.ts + power::offsetSeconds, 0, sample.ts, paused);
-  session.climate.record(0, 20, 45);
+  session.climate.record(20, 45);
   Movement::Idle saved{0, 0x6b, true};
   uint32_t now = 0, nextThermo = 60000, windows = 0;
   while (now < kStaleSeconds * 1000) {
@@ -244,7 +255,7 @@ void repeatedWakes(bool batteryLow, bool paused = false) {
                              sample.ts, session.dashboard.paused());
     }
     if (now == nextThermo) {
-      session.climate.record(now, 20, 45);
+      session.climate.record(21, 50);
       nextThermo += 60000;
     }
     session.dashboard.tick(now);
@@ -266,18 +277,18 @@ void repeatedWakes(bool batteryLow, bool paused = false) {
   assert(session.dashboard.mode == Screen::Stale);
   session.dashboard.observeBattery(3.5f);
   assert(session.dashboard.due(now));
-  assert(session.climate.history[22] == 200 && session.climate.history[23] == 200);
+  assert(session.climate.celsius == 21 && session.climate.humidity == 50);
 }
 
 void invalidRecords() {
   DashboardSession session, fresh;
-  session.dashboard.toggleView(100);
+  assert(session.dashboard.requestRefresh(100));
   Movement movement;
   uint32_t offset = 0;
   deepSleep::Checkpoint record{};
   auto rejected = [&](uint64_t time, bool timer) {
     assert(!record.restore(fresh, movement, offset, 30, time, timer));
-    assert(!offset && fresh.dashboard.view == View::Dashboard);
+    assert(!offset && !fresh.dashboard.manualPending());
     assert(!fresh.diagnostics.movement.int1Wakes);
   };
   rejected(rtc, true);
@@ -285,7 +296,7 @@ void invalidRecords() {
   record.image[0] ^= 1;
   rejected(rtc + 30010, true);
   record.save(session, imu, 1000, rtc, 30000);
-  record.marker = 0x4841450A;  // v10 lacked the station and warning screen.
+  record.marker = 0x4841450E;  // v14 still stored a selected screen and frame history.
   record.checksum = record.digest();
   rejected(rtc + 30010, true);
   for (auto time : {rtc - 1, rtc + 100, rtc + 36000}) {
@@ -301,6 +312,8 @@ int main() {
   wakeGesture(2, false);
   wakeGesture(2, false, 1);
   wakeGesture(2, false, 2);
+  wakeGesture(2, true);
+  wakeGesture(3, false);
   wakeGesture(3, true);
   exhaustedRetries();
   timerAndBackoff();

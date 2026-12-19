@@ -131,17 +131,18 @@ void movementPolling() {
       assert(movement.remainingMs(start) == 40);
       uint32_t next = first, elapsed = 0;
       Gesture result = Gesture::None;
-      while (result == Gesture::None && elapsed < 1200) {
+      do {
         elapsed += movement.remainingMs(start + elapsed);
         if (next <= elapsed) {
           testBus.knock();
           next = next < first + 250 * (taps - 1) ? next + 250 : UINT32_MAX;
         }
         result = movement.poll(start + elapsed);
-        assert(movement.active() == (result == Gesture::None));
+        if (movement.active()) assert(result == Gesture::None);
         assert(movement.remainingMs(start + elapsed) == (movement.active() ? 10U : 40U));
-      }
-      assert(result == (taps == 2 ? Gesture::Double : Gesture::Triple));
+      } while (movement.active() && elapsed < 1200);
+      assert(!movement.active() && next == UINT32_MAX);
+      assert(result == (taps == 2 ? Gesture::None : Gesture::Triple));
     }
   }
 
@@ -178,70 +179,61 @@ void gestures() {
   assert(knocks.update(debounce - 1, true) == Gesture::None);  // ringing
   assert(knocks.update(debounce, true) == Gesture::None);
   assert(knocks.update(debounce + gap, false) == Gesture::None);
-  assert(knocks.update(debounce + gap + 1, false) == Gesture::Double);
-  assert(knocks.update(1000, false) == Gesture::None);  // report only once
+  assert(knocks.update(debounce + gap + 1, false) == Gesture::None);
+  assert(!knocks.active());  // Two taps finish without requesting a redraw.
 
-  // A third tap at the gap boundary must not first trigger a double.
+  // A third tap at the gap boundary still counts.
   assert(knocks.update(1100, true) == Gesture::None);
   assert(knocks.update(1300, true) == Gesture::None);
   assert(knocks.update(1300 + gap, true) == Gesture::None);
   assert(knocks.update(1300 + 2 * gap + 1, false) == Gesture::Triple);
 
-  // A burst long enough to wrap a byte counter must not become a double.
-  for (int i = 0; i < 258; ++i)
+  // A burst long enough to wrap a byte counter must not become a triple.
+  for (int i = 0; i < 259; ++i)
     assert(knocks.update(3000 + i * debounce, true) == Gesture::None);
   assert(knocks.update(40000, false) == Gesture::None);
 
   // A late tap ends one group and starts the next, even across millis() wrap.
   assert(knocks.update(UINT32_MAX - 300, true) == Gesture::None);
   assert(knocks.update(UINT32_MAX - 100, true) == Gesture::None);
-  assert(knocks.update(gap - 100, true) == Gesture::Double);
+  assert(knocks.update(gap - 100, true) == Gesture::None);
   assert(knocks.update(550, true) == Gesture::None);
-  assert(knocks.update(1100, false) == Gesture::Double);
+  assert(knocks.update(750, true) == Gesture::None);
+  assert(knocks.update(1201, false) == Gesture::Triple);
   assert(knocks.update(1300, true) == Gesture::None);
+  assert(knocks.update(1420, true) == Gesture::None);
   knocks.reset();
-  assert(knocks.update(1450, true) == Gesture::None);
+  assert(knocks.update(1540, true) == Gesture::None);
   assert(knocks.update(2000, false) == Gesture::None);
 }
 
-void refreshAndView() {
+void manualRefresh() {
   static_assert(kManualGuardMs == 30000 && kGuardMs == 180000);
-  // Run both gesture boundaries offline, at startup and across millis() wrap.
+  // Check the refresh boundary offline, at startup and across millis() wrap.
   for (uint32_t sleep : {uint32_t(0), uint32_t(UINT32_MAX - 20000)}) {
-    for (bool doubleTap : {true, false}) {
-      for (uint32_t age : {29999U, 30000U, 30001U}) {
-        DashboardState d;
-        if (sleep) d.displayed(sleep);
-        const uint32_t now = sleep + age;
-        const bool pulse = doubleTap ? d.toggleView(now) : d.requestRefresh(now);
-        assert(pulse == (age < kManualGuardMs));
-        assert(d.view == (doubleTap ? View::Entries : View::Dashboard));
-        assert(d.mode == Screen::Waiting && d.manualPending());
-        assert(d.remainingMs(now) == (pulse ? 1U : 0U));
-        assert(d.due(now) == !pulse && d.due(now + 1));
-        d.displayed(now + 19001);
-        assert(!d.manualPending() && !d.due(now + 19001 + kGuardMs));
-      }
+    for (uint32_t age : {29999U, 30000U, 30001U}) {
+      DashboardState d;
+      if (sleep) d.displayed(sleep);
+      const uint32_t now = sleep + age;
+      const bool pulse = d.requestRefresh(now);
+      assert(pulse == (age < kManualGuardMs));
+      assert(d.mode == Screen::Waiting && d.manualPending());
+      assert(d.remainingMs(now) == (pulse ? 1U : 0U));
+      assert(d.due(now) == !pulse && d.due(now + 1));
+      d.displayed(now + 19001);
+      assert(!d.manualPending() && !d.due(now + 19001 + kGuardMs));
     }
   }
 
   DashboardState d;
-  assert(d.mode == Screen::Waiting && d.view == View::Dashboard);
+  assert(d.mode == Screen::Waiting && !d.manualPending());
   assert(!d.due(kManualGuardMs) && d.remainingMs(kManualGuardMs) == 150000);
   assert(!d.due(kGuardMs - 1) && d.due(kGuardMs));
   d.displayed(kGuardMs);
 
-  assert(d.toggleView(kGuardMs + 1000));
-  assert(!d.toggleView(kGuardMs + 2000));  // canceled, no pulse
-  assert(d.view == View::Dashboard && !d.due(2 * kGuardMs));
-
-  // Each early request gets one pulse. A canceled view change does not
-  // consume an explicit refresh or restart the wait.
-  d.displayed(2 * kGuardMs);
-  const uint32_t sleep = 2 * kGuardMs;
+  // Repeated requests share a single refresh without restarting the wait.
+  const uint32_t sleep = kGuardMs;
   assert(d.requestRefresh(sleep + 1000));
-  assert(d.toggleView(sleep + 2000));
-  assert(!d.toggleView(sleep + 3000));
   assert(d.requestRefresh(sleep + 29000));
   assert(d.manualPending() && d.remainingMs(sleep + 29000) == 1000);
   assert(!d.due(sleep + 29999) && d.due(sleep + 30000));
@@ -255,8 +247,8 @@ void bootRecovery() {
   DashboardState d;
   d.recover(20000, 80);  // 60 seconds before boot plus 20 seconds since boot
   assert(d.remainingMs(20000) == 160000);  // still waiting for MQTT
-  assert(!d.toggleView(20000) && d.due(20000));  // taps can already draw
-  assert(!d.toggleView(21000) && !d.due(21000));
+  DashboardState manual = d;
+  assert(!manual.requestRefresh(20000) && manual.due(20000));  // taps can already draw
   assert(d.accept(sample, sample.ts, 22000) == Verdict::Fresh);
   assert(d.remainingMs(22000) == 98000);
   d.recover(23000, 600);  // subsequent clock correction cannot move deadline
@@ -298,17 +290,22 @@ void sampleChanges() {
   DashboardState d;
   Snapshot sample{};
   sample.ts = kEarliestEpoch;
+  sample.ui.enabled = true;
+  sample.ui.tiles[5] = Tile::Printer;
+  sample.ui.printer = PrinterState::Printing;
+  sample.ui.printMinutes = 48;
   assert(d.accept(sample, sample.ts, 0) == Verdict::Fresh);
-  assert(d.toggleView(1000));
+  assert(d.requestRefresh(1000));
   assert(d.mode == Screen::Fresh && d.due(kManualGuardMs));
+  assert(d.sample.ui.tiles[5] == Tile::Printer && d.sample.ui.printMinutes == 48);
   d.displayed(50000);
 
-  // A newer sample stays queued even if the user returns to the shown view.
-  assert(d.toggleView(55000));
+  // The next ETA follows the automatic interval after the manual frame.
   sample.ts += 200;
+  sample.ui.printMinutes = 45;
   assert(d.accept(sample, sample.ts, 60000) == Verdict::Fresh);
-  assert(!d.toggleView(65000));
-  assert(d.view == View::Entries && d.sample.ts == sample.ts);
+  assert(!d.manualPending() && d.sample.ts == sample.ts);
+  assert(d.sample.ui.tiles[5] == Tile::Printer && d.sample.ui.printMinutes == 45);
   assert(!d.due(80000) && !d.due(229999) && d.due(230000));
   d.displayed(250000);
 
@@ -319,16 +316,17 @@ void sampleChanges() {
   assert(d.mode == Screen::Fresh && d.due(expiry - 1));
   d.displayed(expiry - 1);
   d.tick(expiry);
-  assert(d.mode == Screen::Stale && d.view == View::Entries);
+  assert(d.mode == Screen::Stale && !d.manualPending());
   const uint32_t staleFrame = expiry - 1 + kGuardMs;
   assert(!d.due(staleFrame - 1) && d.due(staleFrame));
   d.displayed(staleFrame);
   assert(d.requestRefresh(staleFrame + 1000));
-  assert(d.toggleView(staleFrame + 2000));
-  assert(d.mode == Screen::Stale && d.view == View::Dashboard);
+  assert(d.mode == Screen::Stale && d.manualPending());
   sample.ts += kStaleSeconds + kGuardMs / 1000;
+  sample.ui.printMinutes = 7;
   assert(d.accept(sample, sample.ts, staleFrame + 3000) == Verdict::Fresh);
-  assert(d.mode == Screen::Fresh && d.view == View::Dashboard);
+  assert(d.mode == Screen::Fresh && d.manualPending());
+  assert(d.sample.ui.tiles[5] == Tile::Printer && d.sample.ui.printMinutes == 7);
   assert(!d.due(staleFrame + 29999) && d.due(staleFrame + 30000));
   const uint32_t sleep = staleFrame + 50000;
   d.displayed(sleep);
@@ -341,35 +339,23 @@ void sampleChanges() {
   assert(!d.due(19999) && !d.due(169998) && d.due(169999));
 }
 
-void climateHistory() {
+void climateReadings() {
   FrameClimate c;
-  constexpr uint32_t quarter = 15 * 60 * 1000, sixHours = 24 * quarter;
   assert(c.quarterDegreesC() == kUnknown && std::isnan(c.humidity));
-  for (auto value : c.history) assert(value == kUnknown);
-  c.record(0, 0, 0);
+  c.record(0, 0);
   assert(c.quarterDegreesC() == 0 && c.humidity == 0);
-  c.record(1, -0.125f, 55);
+  c.record(-0.125f, 55);
   assert(c.quarterDegreesC() == -1);
-  c.record(2, 21.9f, 55);
+  c.record(21.9f, 55);
   assert(c.quarterDegreesC() == 88);
-  c.record(3, 21.37f, 55);
-  assert(c.quarterDegreesC() == 85 && c.history[24] == 214);
-  c.record(quarter - 1, 21.25f, 55);
-  assert(c.quarterDegreesC() == 85 && c.history[24] == 213);
-  c.record(quarter, NAN, NAN);
+  c.record(21.37f, 55);
+  assert(c.quarterDegreesC() == 85 && c.celsius == 21.37f && c.humidity == 55);
+  c.record(NAN, NAN);
   assert(c.quarterDegreesC() == kUnknown && std::isnan(c.humidity));
-  assert(c.history[23] == 213 && c.history[24] == kUnknown);
-  c.record(sixHours, -10, 50);
-  assert(c.history[0] == 213 && c.history[24] == -100 && c.quarterDegreesC() == -40);
-  for (int i = 1; i < 24; ++i) assert(c.history[i] == kUnknown);
-  c.record(2 * sixHours + quarter, 25, NAN);
-  for (int i = 0; i < 24; ++i) assert(c.history[i] == kUnknown);
-  assert(c.history[24] == 250 && c.quarterDegreesC() == 100);
-
-  c.record(UINT32_MAX, 5, 40);
-  const uint32_t next = c.slotStart + quarter;
-  c.record(next, 10, 45);
-  assert(c.history[23] == 50 && c.history[24] == 100);
+  c.record(NAN, 50);
+  assert(c.quarterDegreesC() == kUnknown && c.humidity == 50);
+  c.record(25, NAN);
+  assert(c.quarterDegreesC() == 100 && std::isnan(c.humidity));
 }
 
 void sensorSamples() {
@@ -407,7 +393,7 @@ void interruptGestures() {
       assert(sensor.remainingMs(first + ms) == 0);
       const Gesture result = sensor.poll(first + ms);
       if (ms == (taps - 1) * 250 + 460) {
-        assert(result == (taps == 2 ? Gesture::Double : Gesture::Triple));
+        assert(result == (taps == 2 ? Gesture::None : Gesture::Triple));
         assert(sensor.waitingForInterrupt() && sensor.remainingMs(first + ms) == 60000);
       } else {
         assert(result == Gesture::None && sensor.active());
@@ -444,7 +430,8 @@ void interruptGestures() {
   testBus.knock();
   assert(restored.poll(32250) == Gesture::None);
   assert(restored.poll(32500) == Gesture::None);
-  assert(restored.poll(32710) == Gesture::Double && stats.taps == 2);
+  assert(restored.poll(32710) == Gesture::None && stats.taps == 2);
+  assert(restored.waitingForInterrupt());
 #endif
 }
 
@@ -453,10 +440,10 @@ int main() {
   movementStartup();
   movementPolling();
   interruptGestures();
-  refreshAndView();
+  manualRefresh();
   bootRecovery();
   sampleChanges();
-  climateHistory();
+  climateReadings();
   sensorSamples();
-  std::puts("Modulino gesture, refresh, history and sensor tests passed.");
+  std::puts("Modulino gesture, refresh and sensor tests passed.");
 }

@@ -31,6 +31,6 @@ Keep the original fields and 1,024-byte limit. The three-field pause command is 
 | m, g | Minutes of bright light today (0–1500 or null), goal in minutes (0–1440) |
 | hours | Integer hours of garage history, 1–6. The controller retains 15-minute buckets with gaps across sleep |
 | f, step | Fahrenheit flag and rounding increment in quarters of the chosen degree (1, 2 or 4) |
-| alt | Always forecast. The decoder still accepts climate in older retained packets and opens Forecast. |
+| alt | Kept as `forecast` for older firmware. The current decoder accepts `forecast` or `climate` and always uses the six tiles in `t`. |
 
 Use the existing 47-byte ASCII footer. Keep update progress and fault screens higher priority. Settings start at 40% precipitation over six hours, 2 °C garage entry and 4 °C exit, one hour of dishwasher completion, 3,000 lx and eight hours of plant light, 20% low and 10% critical battery, Celsius and quarter degrees.

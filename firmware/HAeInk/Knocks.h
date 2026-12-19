@@ -2,7 +2,7 @@
 
 #include <stdint.h>
 
-enum class Gesture { None, Double, Triple };
+enum class Gesture { None, Triple };
 
 // Group discrete IMU events, ignoring the frame ringing after a knock.
 // Wait for silence even after the third tap, so a longer burst is ignored.
@@ -14,7 +14,6 @@ class Knocks {
     const uint32_t elapsed = now - last;
     Gesture result = Gesture::None;
     if (count && elapsed > gapMs) {
-      if (count == 2) result = Gesture::Double;
       if (count == 3) result = Gesture::Triple;
       count = 0;
     }

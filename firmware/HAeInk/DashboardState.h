@@ -38,7 +38,6 @@ class DashboardState {
   Snapshot sample{};
   GarageHistory garage;
   Screen mode = Screen::Waiting;
-  View view = View::Dashboard;
   float batteryVoltage = NAN;
   StationAddress station;
   Outage failure = Outage::None;
@@ -65,19 +64,13 @@ class DashboardState {
   void restoreBatteryFrame() { low = batteryShown = true; }
 
   // Return true only when this gesture merits a "queued" matrix pulse.
-  bool toggleView(uint32_t nowMs) {
-    if (paused()) return false;
-    view = view == View::Dashboard ? View::Entries : View::Dashboard;
-    return view != shown && remainingMs(nowMs) > 0;
-  }
-
   bool requestRefresh(uint32_t nowMs) {
     if (paused()) return false;
     redrawRequested = true;
     return remainingMs(nowMs) > 0;
   }
 
-  bool manualPending() const { return !low && (redrawRequested || view != shown); }
+  bool manualPending() const { return !low && redrawRequested; }
 
   void recover(uint32_t nowMs, uint32_t elapsedSafeSeconds) {
     if (!canRecover) return;
@@ -101,7 +94,6 @@ class DashboardState {
     if (next.paused) {
       sample = next;
       mode = Screen::Fresh;
-      view = shown;
       automaticPending = redrawRequested = false;
       return Verdict::Fresh;
     }
@@ -143,8 +135,7 @@ class DashboardState {
   // new snapshot, or a queued tap would qualify for the shorter interval.
   uint32_t automaticRestMs(uint32_t nowMs) const { return restMs(nowMs, false); }
 
-  void restoreAfterUpdate(View desired) {
-    shown = view = desired;
+  void restoreAfterUpdate() {
     shownOutage = Outage::None;
     automaticPending = true;
     redrawRequested = false;
@@ -187,7 +178,6 @@ class DashboardState {
   void displayed(uint32_t nowMs) {
     sleptMs = nowMs;
     batteryShown = low;
-    shown = view;
     shownOutage = outage();
     shownStation = station;
     automaticPending = false;
@@ -211,7 +201,6 @@ class DashboardState {
   }
 
   bool low = false, batteryShown = false;
-  View shown = View::Dashboard;
   Outage shownOutage = Outage::None;
   StationAddress shownStation;
   uint32_t receivedMs = 0, validForMs = 0;

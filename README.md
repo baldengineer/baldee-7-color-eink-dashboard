@@ -1,6 +1,6 @@
 # BaldEE 7-Color eInk Dashboard
 
-The 5.65-inch Waveshare seven-color display shows Home Assistant data. A weather icon and the outdoor and garage temperatures sit above six configurable tiles. The [adaptive dashboard](home-assistant/adaptive-dashboard.md) starts with today's date, next sun event, garage humidity, kitchen, plant light and lab. Weather, appliance and battery rules can change what appears. Optional Modulino sensors add local temperature and humidity, a temperature graph, and knock controls for switching views and refreshing.
+The 5.65-inch Waveshare seven-color display shows Home Assistant data. A weather icon and the outdoor and garage temperatures sit above six configurable tiles. The [adaptive dashboard](home-assistant/adaptive-dashboard.md) starts with today's date, next sun event, garage humidity, kitchen, plant light and lab. Weather, appliance and battery rules can change what appears. Optional Modulino sensors add local temperature and humidity readings and let you refresh the dashboard with a triple tap.
 
 For the 3.3 V boards, follow the wiring and build guide for the [Unexpected Maker FeatherS3 Neo](firmware/FeatherS3Neo/README.md), [Adafruit HUZZAH ESP8266 Feather or breakout](HUZZAH8266.md), or [original Adafruit HUZZAH32](HUZZAH32.md). All use the same Home Assistant snapshot. The instructions below cover the Uno.
 
@@ -16,12 +16,7 @@ See [power management](POWER.md) to switch to 15-minute check-ins or always-awak
 
 Tap controls require a Modulino Movement sensor mounted to the frame. Tap the frame away from the glass, spacing taps about a quarter of a second apart. Pause for half a second after the last tap.
 
-| Gesture | What happens |
-| --- | --- |
-| **Double tap** | Switch between the dashboard and Forecast. The original publisher still selects Entry Check. The view stays selected until the next double tap or reset. |
-| **Triple tap** | Refresh the selected view with the latest Home Assistant snapshot and a fresh local reading if Modulino Thermo is connected. This does not request new data from Home Assistant. |
-
-The display ignores single taps and sequences of four or more taps.
+**Triple tap** to redraw the dashboard with the latest cached Home Assistant snapshot and a fresh local reading if Modulino Thermo is connected. This does not request new data from Home Assistant. The frame ignores single taps, double taps and sequences of four or more taps.
 
 ## Set up the dashboard
 
@@ -53,7 +48,7 @@ The display ignores single taps and sequences of four or more taps.
 
 **After a long power outage, the first verified snapshot can draw immediately.** The Uno uses network time and the saved panel sleep time to work out how much of the refresh interval remains. Without reliable timing, the waits start at boot. If no verified snapshot arrives, the previous image stays visible for three minutes before the automatic warning, unless you request an earlier redraw by tapping. A full update took about 19 seconds on the bench.
 
-Both views use a black background with white badges. The top bar shows Sunday through Saturday, with a yellow underline below today. The [Home Assistant snapshot](home-assistant/README.md) supplies the next seven days of pickups. Bin icons replace the weekday letters on a black tile for trash or a blue tile for recycling. A split box means both.
+The dashboard uses a black background with white badges. The top bar shows Sunday through Saturday, with a yellow underline below today. The [Home Assistant snapshot](home-assistant/README.md) supplies the next seven days of pickups. Bin icons replace the weekday letters on a black tile for trash or a blue tile for recycling. A split box means both.
 
 With **Rules** enabled, the **Lab** tile shows **Idle** when OctoPrint connects to the 3D printer. During a print it shows the estimated time left, such as **1h 25m**. Lab returns when the printer disconnects. Use [eInk Settings](home-assistant/adaptive-dashboard.md) to move or test the badge.
 
@@ -63,7 +58,7 @@ On the **HUZZAH32 and FeatherS3 Neo**, battery voltage appears in white above 3.
 
 Wi-Fi check-ins, MQTT diagnostics and local sensor sampling continue during the hold. The thresholds use the unrounded local voltage even when Home Assistant is offline. Invalid readings leave the hold unchanged and the voltage field blank. USB alone can produce a plausible charger voltage, so use battery sensing with a battery connected. The Uno and HUZZAH8266 lack battery sensing and skip this feature.
 
-Chicago, Garage and the frame temperature in the header default to Celsius rounded to the nearest quarter degree. For example, 21.2°C displays as 21¼°, 21.5°C as 21½°, 21.8°C as 21¾° and 21.9°C as 22°. Exact ties round away from zero. The adaptive settings also offer Fahrenheit, half degrees and whole degrees. The six-hour frame graph still records tenths of a degree Celsius.
+Chicago, Garage and the frame temperature in the header default to Celsius rounded to the nearest quarter degree. For example, 21.2°C displays as 21¼°, 21.5°C as 21½°, 21.8°C as 21¾° and 21.9°C as 22°. Exact ties round away from zero. The adaptive settings also offer Fahrenheit, half degrees and whole degrees.
 
 The display needs updated firmware to draw fractions. Update the [Home Assistant snapshot automation](home-assistant/eink-snapshot.yaml) to preserve decimal Fahrenheit readings from the outdoor and garage sensors. Either update can go first. Older snapshots still work, but the display cannot recover precision already lost to whole-degree Fahrenheit rounding.
 
@@ -71,11 +66,9 @@ A yellow bulb beside the garage temperature means the garage sensor measured mor
 
 On the original layout, a red name means the door is open. The lock icon independently shows locked (green) or unlocked (red). Three orange dots mean the lock is moving, and a red warning triangle means it is jammed. A yellow bulb means the light is on. A `?` next to a door name marks an unavailable contact. A `?` in place of an icon marks an unavailable device reading. The panel keeps its last image even without power. Check Home Assistant directly for current states.
 
-Entry Check counts confirmed locked deadbolts and shows each door contact separately. The graph stores the latest frame temperature in each 15-minute interval for six hours. It starts with one point after reset. Gaps indicate missing readings. Humidity is the current relative humidity at the frame.
-
 ### Connection warnings
 
-Both views give way to a full-screen warning at the next permitted refresh.
+The dashboard gives way to a full-screen warning at the next permitted refresh.
 
 | No WiFi | No Home Assistant |
 | --- | --- |
@@ -84,15 +77,15 @@ Both views give way to a full-screen warning at the next permitted refresh.
 
 Home Assistant publishes through MQTT. If the broker keeps replaying an old snapshot, its original timestamp determines when the warning appears. A failed check-in can also indicate a broker, clock or TLS problem. Check the serial log for the cause.
 
-The board retries in the background. Repeated failures alone do not redraw the same warning. A successful check-in with a fresh snapshot restores the selected view, even if the broker resends the same sample. Warnings and recovery respect the 180-second automatic refresh interval. An intentional away pause holds the current image, and the empty battery screen takes priority.
+The board retries in the background. Repeated failures alone do not redraw the same warning. A successful check-in with a fresh snapshot restores the dashboard, even if the broker resends the same sample. Warnings and recovery respect the 180-second automatic refresh interval. An intentional away pause holds the current image, and the empty battery screen takes priority.
 
 ### Tap timing and feedback
 
-**Double and triple taps can start a refresh 30 seconds after the panel goes to sleep.** Automatic updates wait at least 180 seconds. Both waits restart after every completed frame. The shorter manual interval is a deliberate exception to [Waveshare's recommendation of at least 180 seconds between refreshes](https://www.waveshare.com/wiki/5.65inch_e-Paper_Module_%28F%29_Manual).
+**A triple tap can start a refresh 30 seconds after the panel goes to sleep.** Automatic updates wait at least 180 seconds. Both waits restart after every completed frame. The shorter manual interval is a deliberate exception to [Waveshare's recommendation of at least 180 seconds between refreshes](https://www.waveshare.com/wiki/5.65inch_e-Paper_Module_%28F%29_Manual).
 
-After recognizing a double or triple tap, the Uno blinks the whole red LED matrix for one second. **Two slow blinks** mean the command was accepted immediately. **Five fast blinks** mean the panel cannot redraw yet. During the 30-second wait, the request stays queued and runs automatically. A display fault also gives the fast signal, but requires a reset before the panel can respond.
+After recognizing a triple tap, the Uno blinks the whole red LED matrix for one second. **Two slow blinks** mean the command was accepted immediately. **Five fast blinks** mean the panel cannot redraw yet. During the 30-second wait, the request stays queued and runs automatically. A display fault also gives the fast signal, but requires a reset before the panel can respond.
 
-Multiple requests share one redraw with the latest data. Switching back to the displayed view cancels the view change immediately without canceling a triple tap or a pending automatic update. A new gesture restarts the blink pattern. Automatic updates leave the matrix dark. Knocks during a refresh or a blocking reconnect can be missed.
+Multiple requests share one redraw with the latest data. A new gesture restarts the blink pattern. Automatic updates leave the matrix dark. Knocks during a refresh or a blocking reconnect can be missed.
 
 At 115200 baud, look for `Modulino Thermo ready`, `Modulino Movement ready`, and a selection or refresh message after a recognized gesture. Missing modules are retried automatically. For a rigid or heavily damped frame, adjust `threshold` in [Movement.h](firmware/HAeInk/Movement.h) in single steps. A lower value detects lighter knocks.
 
@@ -144,7 +137,7 @@ The Uno disconnects gracefully for intentional sleep. Home Assistant marks the e
 | [MQTT test](firmware/MqttTest/MqttTest.ino) | Retained and live snapshots over serial without refreshing the panel |
 | [Dashboard](firmware/HAeInk/HAeInk.ino) | A fresh snapshot followed by 28 pages, a full refresh, and a sleep command |
 | [Diagnostics test](tests/diagnostics.cpp) | Compile on a computer with C++17 and ArduinoJson 7's `src` include path to check discovery, startup, refresh, faults and timer rollover |
-| [Modulino test](tests/modulino.cpp) | Compile with C++17 to check Thermo decoding, gesture timing, view selection, both refresh limits, reset recovery and temperature history |
+| [Modulino test](tests/modulino.cpp) | Compile with C++17 to check Thermo decoding, gesture timing, both refresh limits, reset recovery and local readings |
 | [Refresh history test](tests/refresh-history.cpp) | Check recovery from interrupted writes and invalid timestamps with simulated flash |
 | [Tap feedback test](tests/tap-feedback.cpp) | Check both blink patterns, interruption by a second gesture, timer rollover and automatic clearing with a simulated LED matrix |
 

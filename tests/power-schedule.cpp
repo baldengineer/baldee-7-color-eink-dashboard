@@ -3,7 +3,6 @@
 #include <cstdio>
 #include "../firmware/HAeInk/PowerSchedule.h"
 #include "../firmware/HAeInk/DashboardState.h"
-#include "../firmware/HAeInk/FrameClimate.h"
 
 using namespace power;
 constexpr uint32_t quarter = kEarliestEpoch;
@@ -117,12 +116,13 @@ void panel(uint32_t start) {
   assert(d.nextEventMs(start) == kDayMs);
   assert(d.accept(sample, quarter, start) == Verdict::Fresh);
   assert(d.nextEventMs(start + 1000) == kGuardMs - 1000);
-  assert(d.toggleView(start + 2000));
+  assert(d.requestRefresh(start + 2000));
   assert(d.nextEventMs(start + 2000) == kManualGuardMs - 2000);
-  assert(!d.toggleView(start + 3000));
-  assert(d.nextEventMs(start + 3000) == kGuardMs - 3000);
-  assert(!d.nextEventMs(start + kGuardMs));
-  d.displayed(start + 200000);
+  assert(d.requestRefresh(start + 3000));
+  assert(d.nextEventMs(start + 3000) == kManualGuardMs - 3000);
+  assert(!d.nextEventMs(start + kManualGuardMs));
+  d.displayed(start + kManualGuardMs + 19000);
+  assert(!d.due(start + kGuardMs));
   assert(d.accept(sample, quarter + 900, start + 900000) == Verdict::Duplicate);
   assert(d.nextEventMs(start + 900000) == 1200000);
   assert(!d.nextEventMs(start + 2100000));
@@ -132,12 +132,6 @@ void panel(uint32_t start) {
   sample.ts += 2 * kDayMs / 1000;
   assert(d.accept(sample, sample.ts, start + 2 * kDayMs) == Verdict::Fresh);
   assert(d.nextEventMs(start + 2 * kDayMs) == kGuardMs);
-
-  FrameClimate climate;
-  climate.record(start, 18, 45);
-  climate.record(start + 2 * kDayMs, 21, 50);
-  for (int i = 0; i < FrameClimate::slots - 1; ++i) assert(climate.history[i] == kUnknown);
-  assert(climate.history[FrameClimate::slots - 1] == 210);
 }
 
 void gesturesDuringNetwork(uint32_t start) {
