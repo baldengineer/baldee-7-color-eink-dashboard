@@ -7,6 +7,7 @@
 #define ARDUINO_ARCH_ESP32 1
 #if defined(ARDUINO_FEATHERS3NEO)
 constexpr uint8_t VBAT_SENSE = 2, batteryPin = VBAT_SENSE;
+constexpr unsigned expectedDelayMs = 250;
 // 442k over 160k. 80 mV at this ADC is 301 mV at the battery.
 constexpr uint32_t fullMv = 1116, lowMv = 957, highMv = 1010;
 constexpr uint32_t minMv = 665, maxMv = 1196, maxSpreadMv = 79;
@@ -15,6 +16,7 @@ constexpr uint32_t dipMv = 776, secondDipMv = 779;
 #else
 constexpr uint8_t A13 = 35;
 constexpr uint8_t batteryPin = A13;
+constexpr unsigned expectedDelayMs = 1;
 constexpr uint32_t fullMv = 2100, lowMv = 1800, highMv = 1900;
 constexpr uint32_t minMv = 1250, maxMv = 2250, maxSpreadMv = 150;
 constexpr uint32_t emptyMv = 1700, resumeMv = 1750;
@@ -29,7 +31,7 @@ uint32_t analogReadMilliVolts(uint8_t pin) {
 }
 
 void delay(unsigned ms) {
-  assert(ms == 1 && calls == delays + 1);
+  assert(ms == expectedDelayMs && calls == delays + 1);
   ++delays;
 }
 
